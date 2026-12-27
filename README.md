@@ -45,14 +45,17 @@ python3 ribcut.py apply examples/bracket.step examples/trials chosen --trial 3
 
 Open `chosen/full-03.step` and inspect the Ø4.3 mm bore in the full bracket. The corresponding STL and a record of the selection are in the same folder. RibCut checks the source and selected files, finds the bore by geometry and rebuilds the coupon before changing a copy of the full part. The recorded face number alone cannot identify a hole.
 
-Use the same FreeCAD build as the trial run. Different triangulation can prevent verification. This workflow requires the CLI source hash. For an in-memory macro run, use the desktop procedure below. [Replay checks and limits](USAGE.md#apply-a-printed-trial)
+Use the same FreeCAD build as the trial run. Different triangulation can prevent verification. For desktop runs, save a source snapshot as shown below. [Replay checks and limits](USAGE.md#apply-a-printed-trial)
 
 ## Use your own part
 
 1. Put [RibCut.FCMacro](RibCut.FCMacro) and [ribcut.py](ribcut.py) in the same FreeCAD macro directory. Open a standalone STEP solid.
 2. Select the inside cylindrical face. Run the macro, choose a crop width and enter signed adjustments in millimetres. Check whether you selected diameter or radius.
 3. Choose **Coupons only** and enable **STEP + STL + 3MF plate**. Enter the usable bed size and gap. Check the layout in the slicer before printing.
-4. After testing, rerun with the chosen trial. RibCut exports a separate adjusted full part. Inspect its STEP geometry and confirm fit on the real assembly.
+4. Check **Save source.step for later apply**. This saves the complete selected solid. Keep the trial folder together and share only the files you intend to disclose.
+5. After the fit test, clear the selection and run the macro again. Choose the saved folder, the trial number and a destination. Open the adjusted STEP in the new folder and confirm the fit on the real assembly.
+
+The original document can be closed. RibCut works from the saved geometry and leaves later document edits untouched. For example, applying Trial 03 to the saved bracket changes the center bore to Ø4.3 mm and leaves all four Ø5 mm mounting holes in place. [Desktop steps and limits](USAGE.md#freecad-desktop)
 
 For automated runs, start with `python3 ribcut.py inspect examples/bracket.step` using an interpreter with FreeCAD bindings. The [CLI guide](USAGE.md#command-line) covers selection and generation.
 

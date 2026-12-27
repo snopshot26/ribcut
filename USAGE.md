@@ -7,8 +7,21 @@ Compare insert fit in a cutout of the actual part. The included example is a 64 
 1. Put `RibCut.FCMacro` and `ribcut.py` together in your FreeCAD macro directory. Open a single STEP solid such as `examples/bracket.step` as a standalone object at the document root.
 2. Select the **inside curved wall** of the center hole. Choose Macro → Macros, select RibCut and execute it.
 3. Check the nominal diameter in the dialog title, enter the square width in mm, choose diameter or radius and enter signed changes separated by commas.
-4. Choose **Coupons only** for your first run. To print them together, check **STEP + STL + 3MF plate** and set your usable bed width, depth and gap. Choose a parent directory. The macro creates a new RibCut folder there, adding a number if necessary. It works on a copy of the selected shape.
-5. After a physical trial, repeat with identical settings and choose the matching trial number to also export the complete adjusted part.
+4. Choose **Coupons only** for your first run. To print them together, check **STEP + STL + 3MF plate** and set your usable bed width, depth and gap.
+5. To apply a trial later, check **Save source.step for later apply**. This is off by default. It saves the **complete selected solid** in the trial folder, so check what you share. Choose a parent directory. The macro works on a copy and creates a new `RibCut` folder there, adding a number if necessary.
+6. After testing, **clear the selection** and run RibCut again. Choose the saved trial folder, select the trial number and choose a parent directory. Open the full STEP in the new `RibCut-adjusted` folder to check the result. This uses the saved solid, so edits made in FreeCAD since the trial run are excluded.
+
+Without a saved source, select the same wall again on the unchanged part, repeat the original settings and choose the matching trial number under **Also export full part?** This also works for older macro runs.
+
+### How the saved solid is checked
+
+RibCut reopens the exported STEP, checks the solid volume and its intersection with the selected solid, then finds one matching bore by start point, directed axis, depth and diameter. A mismatch or ambiguous match stops the run. The manifest records the original `selected_face` and the imported `face`, which can differ. The coupons, optional full part and plate come from the reimported STEP. Keep `source.step`, the manifest and numbered files together. A separate plate folder cannot be used for replay.
+
+You can also apply a saved macro trial from the command line. From the RibCut repository, assuming you chose `demo` as the parent directory, run the following with FreeCAD bindings available.
+
+```sh
+/usr/bin/python3 ribcut.py apply demo/RibCut/source.step demo/RibCut demo/adjusted --trial 3
+```
 
 ## Command line
 
@@ -45,7 +58,7 @@ Use the original `generate` folder, even if you printed from a separate `plate` 
 
 If your build cannot reproduce the bundled example, run `inspect` on `examples/bracket.step`, generate a fresh trial folder using the reported center face and use that folder for the dry run.
 
-If a check fails, restore the original files or generate and test a fresh set. Editing a hash or re-exporting the source breaks the link to the printed trial. Macro runs lack a source STEP hash. For those runs, repeat the macro with identical settings as described above.
+If a check fails, restore the original files or generate and test a fresh set. Editing a hash or re-exporting the source breaks the link to the printed trial. Use the same FreeCAD build for desktop replay as well.
 
 ## Print a trial plate
 
@@ -81,7 +94,7 @@ Use the `plate.objects` list in the output `manifest.json` as a pickup map. Each
 
 - STEP and STL pairs use numbered filenames in input order and retain the source coordinates. If you import individual STLs, use mm and arrange them by translation with automatic rotation disabled.
 - Match the planned build orientation, material, walls, infill and slicer settings. Check the sliced base and overhangs. A coupon changes heat flow and structural support at its cut boundaries. Verify the chosen fit on a full part.
-- `manifest.json` records face number, geometry, FreeCAD version, inputs, volumes in mm³ and SHA-256 digests for exported files. Each trial's `delta_mm` is a **diameter** change. The CLI includes a source STEP digest. The macro uses an in-memory shape and leaves this field null. STEP timestamps and hashes can vary between runs.
+- `manifest.json` records face number, geometry, FreeCAD version, inputs, volumes in mm³ and SHA-256 digests for exported files. Each trial's `delta_mm` is a **diameter** change. The CLI hashes the original STEP. The macro hashes the saved `source.step` if enabled and otherwise leaves `source_sha256` null. STEP timestamps and hashes can vary between runs.
 
 ## Geometry limits
 

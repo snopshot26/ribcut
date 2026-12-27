@@ -1,6 +1,8 @@
-"""Select a cylindrical wall on a standalone solid in FreeCAD before running."""
+"""Select a bore for new trials or clear the selection to apply a saved trial."""
 
+import hashlib
 import importlib.util
+import json
 from pathlib import Path
 
 import FreeCAD as App
@@ -8,7 +10,7 @@ import FreeCADGui as Gui
 from PySide import QtWidgets as Qt
 
 
-def plate_options(parent, title, engine):
+def export_options(parent, title, engine):
     dialog = Qt.QDialog(parent)
     dialog.setWindowTitle(title)
     form = Qt.QFormLayout(dialog)
@@ -26,6 +28,9 @@ def plate_options(parent, title, engine):
         form.addRow(name, spin)
         values.append(spin)
     form.addRow(Qt.QLabel("Only coupons go on the plate. Original orientation is preserved."))
+    snapshot = Qt.QCheckBox("Save source.step for later apply")
+    form.addRow(snapshot)
+    form.addRow(Qt.QLabel("Includes the complete selected solid in the trial folder."))
     buttons = Qt.QDialogButtonBox(Qt.QDialogButtonBox.Ok | Qt.QDialogButtonBox.Cancel)
     buttons.accepted.connect(dialog.accept)
     buttons.rejected.connect(dialog.reject)
@@ -33,15 +38,60 @@ def plate_options(parent, title, engine):
     execute = dialog.exec if hasattr(dialog, "exec") else dialog.exec_
     if execute() != Qt.QDialog.Accepted:
         return None
-    if not enabled.isChecked():
-        return {}
-    x, y, gap = (spin.value() for spin in values)
-    return dict(bed=(x, y), gap=gap)
+    settings = dict(snapshot=snapshot.isChecked())
+    if enabled.isChecked():
+        x, y, gap = (spin.value() for spin in values)
+        settings.update(bed=(x, y), gap=gap)
+    return settings
+
+
+def new_folder(folder, name):
+    output = Path(folder) / name
+    n = 1
+    while output.exists() or output.is_symlink():
+        n += 1
+        output = Path(folder) / f"{name}-{n}"
+    return output
+
+
+def apply_saved(parent, engine):
+    folder = Qt.QFileDialog.getExistingDirectory(parent, "Apply a saved trial | Choose the trial folder")
+    if not folder:
+        return
+    trials = Path(folder)
+    source = trials / engine.SOURCE_STEP
+    if not source.is_file() or not (trials / "manifest.json").is_file():
+        raise ValueError("Choose a trial folder containing source.step and manifest.json. "
+                         "To create trials, select a cylindrical wall before running RibCut.")
+    raw = (trials / "manifest.json").read_bytes()
+    record = json.loads(raw)
+    engine.check_labels(record)
+    if record.get("source_step") != engine.SOURCE_STEP:
+        raise ValueError("Choose a macro trial folder saved with source.step.")
+    options = [f"Trial {i:02d} · Ø{item['diameter_mm']:.10g} mm"
+               for i, item in enumerate(record["variants"], 1)]
+    title = "RibCut | Apply a saved trial"
+    choice, ok = Qt.QInputDialog.getItem(parent, title, "Apply to saved source.step", options, 0, False)
+    if not ok:
+        return
+    folder = Qt.QFileDialog.getExistingDirectory(parent, "Choose a parent directory for the adjusted part")
+    if not folder:
+        return
+    output = new_folder(folder, "RibCut-adjusted")
+    data = engine.apply(source, trials, output, options.index(choice)+1,
+                        expected_manifest_hash=hashlib.sha256(raw).hexdigest())
+    Qt.QMessageBox.information(parent, title, f"Saved {data['full_part']['step']}, STL and manifest in {output}")
 
 
 def run():
     parent = Gui.getMainWindow()
+    path = Path(globals().get("__file__", App.getUserMacroDir() + "/RibCut.FCMacro"))
+    spec = importlib.util.spec_from_file_location("ribcut", path.with_name("ribcut.py"))
+    engine = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(engine)
     selected = Gui.Selection.getSelectionEx()
+    if not selected:
+        return apply_saved(parent, engine)
     if len(selected) != 1 or len(selected[0].SubElementNames) != 1:
         raise ValueError("Select exactly one internal cylindrical wall.")
     selection = selected[0]
@@ -53,10 +103,6 @@ def run():
         raise ValueError("Use a standalone solid in the document root.")
     shape = obj.Shape.copy()
     index = int(name[4:])
-    path = Path(globals().get("__file__", App.getUserMacroDir() + "/RibCut.FCMacro"))
-    spec = importlib.util.spec_from_file_location("ribcut", path.with_name("ribcut.py"))
-    engine = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(engine)
     engine.cad()
     _, _, length, radius = engine.bore(shape.Faces[index-1])
     title = f"RibCut | Ø{radius*2:g} × {length:g} mm"
@@ -76,21 +122,21 @@ def run():
     choice, ok = Qt.QInputDialog.getItem(parent, title, "Also export full part?", options, 0, False)
     if not ok:
         return
-    settings = plate_options(parent, title, engine)
+    settings = export_options(parent, title, engine)
     if settings is None:
         return
     folder = Qt.QFileDialog.getExistingDirectory(parent, "Choose a parent directory for new trials")
     if not folder:
         return
-    output = Path(folder) / "RibCut"
-    n = 1
-    while output.exists():
-        n += 1
-        output = Path(folder) / f"RibCut-{n}"
+    output = new_folder(folder, "RibCut")
     engine.generate(shape, index, output, width, deltas, mode, options.index(choice) or None,
                     **settings)
-    files = "trials, plate.3mf and manifest" if settings else "trials and manifest"
-    Qt.QMessageBox.information(parent, title, f"Saved {len(changes)} {files} in {output}")
+    message = f"Saved {len(changes)} trials and manifest in {output}"
+    if "bed" in settings:
+        message += "\nIncludes plate.3mf."
+    if settings["snapshot"]:
+        message += "\nIncludes source.step. Clear the selection and run RibCut to apply a saved trial."
+    Qt.QMessageBox.information(parent, title, message)
 
 
 try:

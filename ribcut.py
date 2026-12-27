@@ -17,6 +17,7 @@ from zipfile import ZIP_DEFLATED, ZipFile, ZipInfo
 RADIAL_STOCK = 0.4
 DEFAULT_BED = (220., 220.)
 DEFAULT_GAP = 5.
+SOURCE_STEP = "source.step"
 
 
 def settings(deltas, mode, width):
@@ -93,14 +94,19 @@ def bore(face):
     return start, axis, length, radius
 
 
+def bore_record(face, index):
+    start, axis, length, radius = bore(face)
+    return dict(face=index, diameter_mm=radius*2, depth_mm=length,
+                start_mm=list(start), axis=list(axis))
+
+
 def candidates(shape):
     for i, face in enumerate(shape.Faces, start=1):
         try:
-            start, axis, length, radius = bore(face)
+            hole = bore_record(face, i)
         except ValueError:
             continue
-        yield dict(face=i, diameter_mm=radius*2, depth_mm=length,
-                   start_mm=list(start), axis=list(axis))
+        yield hole
 
 
 class DrillPoint(NamedTuple):
@@ -232,7 +238,7 @@ def new_run(output, data):
         tmp = Path(tmpdir)
         yield tmp
         (tmp / "manifest.json").write_text(json.dumps(data, indent=2, allow_nan=False) + "\n")
-        if target.exists():
+        if target.exists() or target.is_symlink():
             raise ValueError("Output already exists. Choose a new folder")
         tmp.rename(target)
 
@@ -464,13 +470,39 @@ def point_settings(point, radius):
                 depth_mm=point.height(radius), direction=list(point.direction))
 
 
+def snapshot_selection(shape, face):
+    """Match the selected wall before trusting the STEP reader's face order."""
+    if not 1 <= face <= len(shape.Faces):
+        raise ValueError("Invalid face index")
+    selected = bore_record(shape.Faces[face-1], face)
+    solid = valid(shape)
+    if len(solid.Edges) != len(shape.Edges) or len(solid.Vertexes) != len(shape.Vertexes):
+        raise ValueError("Select a standalone solid without extra edges or vertices")
+    with TemporaryDirectory() as tmp:
+        path = Path(tmp) / SOURCE_STEP
+        solid.exportStep(str(path))
+        raw = read_step_snapshot(path)
+    imported = import_step_snapshot(raw)
+    if not same_solid(imported, solid):
+        raise ValueError("Source STEP geometry does not match the selected solid")
+    hole = resolve_bore(imported, selected)
+    return raw, imported, hole["face"]
+
+
 def generate(shape, face, output, width=24., deltas="-0.1,0,0.1", mode="diameter",
-             apply=None, source_hash=None, *, bed=None, gap=DEFAULT_GAP):
+             apply=None, source_hash=None, *, bed=None, gap=DEFAULT_GAP, snapshot=False):
     cad()
     values = settings(deltas, mode, width)
     if apply is not None and not 1 <= apply <= len(values):
         raise ValueError("Choose an existing trial number for --apply")
-    shape = valid(shape)
+    if snapshot:
+        if source_hash is not None:
+            raise ValueError("A snapshot supplies its own source hash")
+        selected_face = face
+        raw, shape, face = snapshot_selection(shape, face)
+        source_hash = hashlib.sha256(raw).hexdigest()
+    else:
+        shape = valid(shape)
     geometry, radii, point, blank = prepare(shape, face, width, values)
     start, axis, length, radius = geometry
     data = dict(schema=1, freecad_version=".".join(App.Version()[:3]),
@@ -481,6 +513,10 @@ def generate(shape, face, output, width=24., deltas="-0.1,0,0.1", mode="diameter
     if point:
         data["drill_point"] = point_settings(point, radius)
     with new_run(output, data) as tmp:
+        if snapshot:
+            with (tmp / SOURCE_STEP).open("xb") as saved:
+                saved.write(raw)
+            data.update(source_step=SOURCE_STEP, selected_face=selected_face)
         for i, (delta, new) in enumerate(zip(values, radii), 1):
             label = f"{i:02d}"
             coupon = resize(blank, start, axis, length, radius, new, point)
@@ -503,6 +539,12 @@ def matches(actual, expected, tol=1e-6):
     return number(actual) and isclose(actual, expected, abs_tol=tol, rel_tol=0)
 
 
+def same_solid(saved, expected):
+    # Equal volumes alone miss moved holes and changes outside the crop.
+    return (matches(saved.Volume, expected.Volume)
+            and matches(saved.common(expected).Volume, expected.Volume))
+
+
 def resolve_bore(shape, record):
     # Face numbers may change on import, and several holes can share a diameter.
     holes = [h for h in candidates(shape)
@@ -513,17 +555,20 @@ def resolve_bore(shape, record):
     return holes[0]
 
 
-def apply(source, trials, output, trial):
-    """Rebuild a printed CLI coupon before changing the full source solid."""
+def apply(source, trials, output, trial, *, expected_manifest_hash=None):
+    """Rebuild a printed coupon before changing the full source solid."""
     folder = Path(trials)
     raw = (folder / "manifest.json").read_bytes()
+    manifest_hash = hashlib.sha256(raw).hexdigest()
+    if expected_manifest_hash is not None and manifest_hash != expected_manifest_hash:
+        raise ValueError("Trial manifest changed during selection. Reopen the trial folder")
     record = json.loads(raw)
     check_labels(record)
     variants = record["variants"]
     if type(trial) is not int or not 1 <= trial <= len(variants):
         raise ValueError("Choose an existing trial number for --trial")
     if not record.get("source_sha256"):
-        raise ValueError("Apply requires a CLI run with a source STEP hash. Macro runs cannot be applied")
+        raise ValueError("Apply requires a CLI run or a macro run saved with source.step")
     raw_source = read_step_snapshot(source)
     source_hash = hashlib.sha256(raw_source).hexdigest()
     if source_hash != record["source_sha256"]:
@@ -560,7 +605,7 @@ def apply(source, trials, output, trial):
     new = radii[trial-1]
     data = dict(schema=1, freecad_version=".".join(App.Version()[:3]),
                 source_sha256=source_hash, source_volume_mm3=shape.Volume,
-                trials_manifest_sha256=hashlib.sha256(raw).hexdigest(), recorded_face=face,
+                trials_manifest_sha256=manifest_hash, recorded_face=face,
                 width_mm=width, input_mode=mode, input_deltas_mm=changes, **hole)
     selected = {k: chosen[k] for k in ("id", "step", "stl", "step_sha256", "stl_sha256",
                                         "delta_mm", "diameter_mm")}
@@ -578,10 +623,7 @@ def apply(source, trials, output, trial):
 
     coupon = resize(blank, *geometry, new, point)
     saved = import_step_snapshot(raw_step)
-    # Equal volume alone cannot identify a coupon from one of several similar holes.
-    if (not matches(chosen.get("volume_mm3"), coupon.Volume)
-            or not matches(saved.Volume, coupon.Volume)
-            or not matches(saved.common(coupon).Volume, coupon.Volume)):
+    if not matches(chosen.get("volume_mm3"), coupon.Volume) or not same_solid(saved, coupon):
         raise ValueError(f"Trial {label} STEP geometry does not match the reconstructed coupon")
     selected["volume_mm3"] = coupon.Volume
     data["selected_trial"] = selected
@@ -629,9 +671,9 @@ def main():
     gen.add_argument("--deltas", default="-0.1,0,0.1")
     gen.add_argument("--apply", type=int)
     gen.add_argument("--plate", action="store_true", help="include a 3MF plate of the trial coupons")
-    replay = sub.add_parser("apply", help="apply a printed CLI trial to its original STEP")
-    replay.add_argument("step", help="original source STEP")
-    replay.add_argument("trials", help="original CLI trial folder")
+    replay = sub.add_parser("apply", help="apply a printed trial to its source STEP")
+    replay.add_argument("step", help="original source STEP or saved macro source.step")
+    replay.add_argument("trials", help="original trial folder")
     replay.add_argument("output", help="new folder for the adjusted full part")
     replay.add_argument("--trial", type=int, required=True, help="one-based printed trial number")
     pack = sub.add_parser("plate", help="pack an existing trial run without FreeCAD")
