@@ -44,6 +44,30 @@ Inspect lists cylindrical walls with one-based face numbers, axis, starting poin
 
 Both commands make the same three diameters. Trial 01 is Ø4.1 mm, 02 is Ø4.2 mm and 03 is Ø4.3 mm. The second command also creates `full-03.step` and `full-03.stl` as an example selection. No physical fit result is implied. Use a fresh output directory for each run. The tests skip CAD cases when FreeCAD is missing.
 
+## Size a heat-set insert
+
+Use `python3 ribcut.py inserts` to list supported parts without FreeCAD. Match the exact insert to the [CNC Kitchen dimensional guide, page 2](https://cnckitchen.com/s/CNCKitchen_Heat-Set-Insert-Dimensions-and-Design-Guidelines.pdf#page=2). Inserts with the same thread can require different holes. All dimensions below are in mm.
+
+| Profile ID | Length L | Insert Ø D1 | Pilot Ø D2 | Minimum wall W | Blind depth | Through depth |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| `cnc-m2x3` | 3.0 | 3.6 | 3.2 | 1.3 | 4.0 | 3.0 |
+| `cnc-m3x5.7` | 5.7 | 4.6 | 4.0 | 1.6 | 6.7 | 5.7 |
+| `cnc-m4x8.1` | 8.1 | 6.3 | 5.7 | 2.1 | 9.1 | 8.1 |
+
+RibCut requires at least L of straight wall for a through hole and L + 1 mm for a blind hole. A conical drill point adds no usable straight depth. **Check W yourself.** The 0.4 mm radial stock check protects the CAD operation. It does not verify the manufacturer's minimum wall, printability, fit or strength.
+
+After checking the face number with `inspect`, generate three trials for the M3 × 5.7 insert.
+
+```sh
+/usr/bin/python3 ribcut.py generate examples/bracket.step demo/m3 --face 15 --insert cnc-m3x5.7 --plate
+```
+
+Trial 02 uses D2. Trials 01 and 03 test an experimental ±0.1 mm on **diameter**. Here the original Ø4.2 bore becomes Ø3.9, Ø4.0 and Ø4.1 mm. Only the center is the published pilot. Confirm fit by printing and testing. If you select trial 02, use `/usr/bin/python3 ribcut.py apply examples/bracket.step demo/m3 demo/m3-full --trial 2`.
+
+For a measured bias, set `--compensation` to the modeled diameter minus the printed diameter in mm. For example, if a Ø4.00 mm test hole prints at Ø3.92 mm, try `--compensation 0.08 --insert-step 0.05` to generate Ø4.03, Ø4.08 and Ø4.13 mm. A negative correction shrinks all three diameters. Use measurements from the same material, printer, orientation and process. RibCut applies no automatic material correction. The default correction is zero.
+
+Profile selection is available on the command line. Use either `--insert` or manual changes via `--mode` and `--deltas`. The usual [precision limits](#precision) apply. The trial, standalone plate and applied manifests retain the `insert` profile, source link, hole type, step, correction and target diameters. Signed `input_deltas_mm` still refer to the original bore. Keep the original run for replay. Both commands check the profile against the recorded settings. Only `apply` rechecks the bore type and geometry against the source STEP. A standalone plate relies on the recorded hole type.
+
 ## Apply a printed trial
 
 Keep the original STEP and the CLI trial folder together. After testing the coupons, use the number on your chosen specimen. For example, if trial **03** fits, run this from the RibCut directory with FreeCAD available.

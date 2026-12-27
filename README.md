@@ -6,6 +6,17 @@
 
 [![The source bracket and its 24 mm square cutout rotate together. Both have a hollow boss and a reinforcement on one side.](assets/coupon.gif)](https://snopshot26.github.io/ribcut/)
 
+## Choose a pilot hole for a specific insert
+
+Run `python3 ribcut.py inserts` to see the supported CNC Kitchen M2 × 3, M3 × 5.7 and M4 × 8.1 parts. Match the exact variant to the [manufacturer’s dimensions](https://cnckitchen.com/s/CNCKitchen_Heat-Set-Insert-Dimensions-and-Design-Guidelines.pdf#page=2). Check the face number with `inspect` before generating trials with FreeCAD.
+
+```sh
+python3 ribcut.py inspect examples/bracket.step
+python3 ribcut.py generate examples/bracket.step m3 --face 15 --insert cnc-m3x5.7 --plate
+```
+
+This M3 trial plate tests **3.9, 4.0 and 4.1 mm**. The middle trial uses the published pilot diameter. The existing bracket demo below uses the original CAD diameter as its center. If a 4.00 mm hole prints at 3.92 mm on your machine, try `--compensation 0.08` with that same process. [Check minimum wall thickness and depth](USAGE.md#size-a-heat-set-insert) before printing. The CLI checks straight depth and machining stock. You still need to verify wall thickness and fit.
+
 ## Start with the bracket
 
 A generic diameter gauge gives the same wall around every hole. This bracket has a reinforcing rib on just one side. I wanted to test that geometry before printing the rest of the part.

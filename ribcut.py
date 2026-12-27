@@ -18,6 +18,47 @@ RADIAL_STOCK = 0.4
 DEFAULT_BED = (220., 220.)
 DEFAULT_GAP = 5.
 SOURCE_STEP = "source.step"
+INSERT_GUIDE = ("https://cnckitchen.com/s/"
+                "CNCKitchen_Heat-Set-Insert-Dimensions-and-Design-Guidelines.pdf#page=2")
+DEFAULT_INSERT_STEP = 0.1
+
+
+def cnc_insert(thread, length, outer, pilot, wall):
+    """CNC Kitchen metric table, in order L, D1, D2, W."""
+    return dict(manufacturer="CNC Kitchen", thread=thread, length_mm=length,
+                outer_diameter_mm=outer, pilot_mm=pilot, min_wall_mm=wall,
+                min_blind_depth_mm=length+1, min_through_depth_mm=length,
+                wall_checked=False, source=INSERT_GUIDE)
+
+
+INSERTS = {
+    "cnc-m2x3": cnc_insert("M2", 3., 3.6, 3.2, 1.3),
+    "cnc-m3x5.7": cnc_insert("M3", 5.7, 4.6, 4., 1.6),
+    "cnc-m4x8.1": cnc_insert("M4", 8.1, 6.3, 5.7, 2.1),
+}
+
+
+def insert_plan(insert, step, compensation):
+    if not isinstance(insert, str) or insert not in INSERTS:
+        raise ValueError("Unknown insert profile. Run 'ribcut.py inserts' for exact IDs")
+    if not number(step) or step < 0.01 or not number(compensation):
+        raise ValueError("Use a finite insert step of at least 0.01 mm and finite compensation")
+    profile = INSERTS[insert]
+    center = round(profile["pilot_mm"] + compensation, 12)
+    targets = [round(center-step, 12), center, round(center+step, 12)]
+    if targets[0] < 0.2 or not isfinite(targets[2]) or len(set(targets)) != 3:
+        raise ValueError("Insert trials need three distinct finite diameters of at least 0.2 mm")
+    return dict(profile, id=insert, step_mm=step, compensation_mm=compensation,
+                trial_diameters_mm=targets)
+
+
+def check_insert_depth(plan, kind, depth):
+    if kind not in ("blind", "through") or not number(depth):
+        raise ValueError("Missing insert hole type or straight depth")
+    minimum = plan[f"min_{kind}_depth_mm"]
+    if depth < minimum - 1e-7:
+        raise ValueError(f"{plan['id']} requires {minimum:g} mm straight depth "
+                         f"for a {kind} hole, got {depth:g} mm")
 
 
 def settings(deltas, mode, width):
@@ -183,7 +224,7 @@ def enough_wall(shape, start, axis, length, radius, outer, wall=None):
             raise ValueError("End is stepped, chamfered, or too thin")
     if not openings:
         raise ValueError("Bore has no open end")
-    return point
+    return point, "through" if openings == 2 else "blind"
 
 
 def crop(shape, start, axis, width):
@@ -412,6 +453,16 @@ def check_labels(manifest):
                 or any(abs(diameter - other) < 0.01 - 1e-9 for other in diameters)):
             raise ValueError(f"Inconsistent diameter or adjustment for trial {index:02d}")
         diameters.append(diameter)
+    if "insert" in manifest:
+        saved = manifest["insert"]
+        if not isinstance(saved, dict):
+            raise ValueError("Invalid insert settings")
+        expected = insert_plan(saved.get("id"), saved.get("step_mm"), saved.get("compensation_mm"))
+        kind = saved.get("hole_type")
+        check_insert_depth(expected, kind, manifest.get("depth_mm"))
+        if (mode != "diameter" or saved != dict(expected, hole_type=kind)
+                or not matches(diameters, expected["trial_diameters_mm"], 1e-9)):
+            raise ValueError("Insert profile does not match trial settings")
 
 
 def plate(trials, output, bed=DEFAULT_BED, gap=DEFAULT_GAP):
@@ -421,6 +472,8 @@ def plate(trials, output, bed=DEFAULT_BED, gap=DEFAULT_GAP):
     manifest = json.loads(raw)
     check_labels(manifest)
     data = dict(schema=1, trials_manifest_sha256=hashlib.sha256(raw).hexdigest())
+    if "insert" in manifest:
+        data["insert"] = manifest["insert"]
     with new_run(output, data) as tmp:
         data["plate"] = write_plate(source, tmp, manifest["variants"], bed, gap)
     return data
@@ -446,11 +499,15 @@ def export(shape, folder, name):
                 step_sha256=digest(step), stl_sha256=digest(stl))
 
 
-def prepare(shape, face, width, values):
-    """Check the stock needed for the entire trial range before either export."""
+def selected_wall(shape, face):
     if not 1 <= face <= len(shape.Faces):
         raise ValueError("Invalid face index")
-    wall = shape.Faces[face-1]
+    return shape.Faces[face-1]
+
+
+def prepare(shape, face, width, values):
+    """Check the stock needed for the entire trial range before either export."""
+    wall = selected_wall(shape, face)
     start, axis, length, radius = bore(wall)
     radii = [radius + delta/2 for delta in values]
     if any(0 < abs(delta) < 0.01 - 1e-9 for delta in values) or any(
@@ -460,9 +517,9 @@ def prepare(shape, face, width, values):
     outer = max(radius, *radii) + RADIAL_STOCK
     if min(radii) < 0.1 or width <= 2*outer:
         raise ValueError("Bore too small or crop too narrow")
-    point = enough_wall(shape, start, axis, length, radius, outer, wall)
+    point, kind = enough_wall(shape, start, axis, length, radius, outer, wall)
     blank = crop(shape, start, axis, width)
-    return (start, axis, length, radius), radii, point, blank
+    return (start, axis, length, radius), radii, point, blank, kind
 
 
 def point_settings(point, radius):
@@ -489,12 +546,22 @@ def snapshot_selection(shape, face):
     return raw, imported, hole["face"]
 
 
-def generate(shape, face, output, width=24., deltas="-0.1,0,0.1", mode="diameter",
-             apply=None, source_hash=None, *, bed=None, gap=DEFAULT_GAP, snapshot=False):
+def insert_options(insert, insert_step, compensation, mode, deltas):
+    if insert is None:
+        if insert_step is not None or compensation is not None:
+            raise ValueError("--insert-step and --compensation require --insert")
+        return None
+    if mode is not None or deltas is not None:
+        raise ValueError("Do not combine --insert with --mode or --deltas")
+    return insert_plan(insert, DEFAULT_INSERT_STEP if insert_step is None else insert_step,
+                       0. if compensation is None else compensation)
+
+
+def generate(shape, face, output, width=24., deltas=None, mode=None,
+             apply=None, source_hash=None, *, bed=None, gap=DEFAULT_GAP, snapshot=False,
+             insert=None, insert_step=None, compensation=None):
+    plan = insert_options(insert, insert_step, compensation, mode, deltas)
     cad()
-    values = settings(deltas, mode, width)
-    if apply is not None and not 1 <= apply <= len(values):
-        raise ValueError("Choose an existing trial number for --apply")
     if snapshot:
         if source_hash is not None:
             raise ValueError("A snapshot supplies its own source hash")
@@ -503,13 +570,26 @@ def generate(shape, face, output, width=24., deltas="-0.1,0,0.1", mode="diameter
         source_hash = hashlib.sha256(raw).hexdigest()
     else:
         shape = valid(shape)
-    geometry, radii, point, blank = prepare(shape, face, width, values)
+    if plan:
+        nominal = bore(selected_wall(shape, face))[3] * 2
+        deltas = ",".join(str(round(d - nominal, 12)) for d in plan["trial_diameters_mm"])
+    if deltas is None:
+        deltas = "-0.1,0,0.1"
+    if mode is None:
+        mode = "diameter"
+    values = settings(deltas, mode, width)
+    if apply is not None and not 1 <= apply <= len(values):
+        raise ValueError("Choose an existing trial number for --apply")
+    geometry, radii, point, blank, kind = prepare(shape, face, width, values)
     start, axis, length, radius = geometry
     data = dict(schema=1, freecad_version=".".join(App.Version()[:3]),
                 source_sha256=source_hash, source_volume_mm3=shape.Volume,
                 face=face, diameter_mm=radius*2, start_mm=list(start), axis=list(axis),
                 depth_mm=length, width_mm=width, input_mode=mode,
                 input_deltas_mm=[float(d) for d in deltas.split(",")], variants=[])
+    if plan:
+        check_insert_depth(plan, kind, length)
+        data["insert"] = dict(plan, hole_type=kind)
     if point:
         data["drill_point"] = point_settings(point, radius)
     with new_run(output, data) as tmp:
@@ -601,12 +681,18 @@ def apply(source, trials, output, trial, *, expected_manifest_hash=None):
     hole = resolve_bore(shape, record)
     mode, changes = record["input_mode"], record["input_deltas_mm"]
     values = settings(",".join(map(str, changes)), mode, width)
-    geometry, radii, point, blank = prepare(shape, hole["face"], width, values)
+    geometry, radii, point, blank, kind = prepare(shape, hole["face"], width, values)
     new = radii[trial-1]
     data = dict(schema=1, freecad_version=".".join(App.Version()[:3]),
                 source_sha256=source_hash, source_volume_mm3=shape.Volume,
                 trials_manifest_sha256=manifest_hash, recorded_face=face,
                 width_mm=width, input_mode=mode, input_deltas_mm=changes, **hole)
+    if "insert" in record:
+        plan = record["insert"]
+        if plan["hole_type"] != kind:
+            raise ValueError("Insert hole type does not match the source")
+        check_insert_depth(plan, kind, geometry[2])
+        data["insert"] = plan
     selected = {k: chosen[k] for k in ("id", "step", "stl", "step_sha256", "stl_sha256",
                                         "delta_mm", "diameter_mm")}
     if point:
@@ -662,13 +748,19 @@ def main():
     sub = parser.add_subparsers(dest="command", required=True)
     sub.add_parser("sample").add_argument("folder")
     sub.add_parser("inspect").add_argument("step")
+    sub.add_parser("inserts", help="list heat-set insert profiles and dimensions in mm")
     gen = sub.add_parser("generate")
     gen.add_argument("step")
     gen.add_argument("output")
     gen.add_argument("--face", type=int, required=True)
     gen.add_argument("--width", type=float, default=24.)
-    gen.add_argument("--mode", choices=("radius", "diameter"), default="diameter")
-    gen.add_argument("--deltas", default="-0.1,0,0.1")
+    gen.add_argument("--mode", choices=("radius", "diameter"))
+    gen.add_argument("--deltas")
+    gen.add_argument("--insert", choices=tuple(INSERTS),
+                     help="test three pilot diameters for an exact heat-set insert")
+    gen.add_argument("--insert-step", type=float, help="experimental diameter spacing in mm (default 0.1)")
+    gen.add_argument("--compensation", type=float,
+                     help="signed diameter correction in mm, positive enlarges all trials (default 0)")
     gen.add_argument("--apply", type=int)
     gen.add_argument("--plate", action="store_true", help="include a 3MF plate of the trial coupons")
     replay = sub.add_parser("apply", help="apply a printed trial to its source STEP")
@@ -686,6 +778,8 @@ def main():
     args = parser.parse_args()
     if args.command == "sample":
         result = sample(args.folder)
+    elif args.command == "inserts":
+        result = INSERTS
     elif args.command == "inspect":
         result = list(candidates(load_step(args.step)))
     elif args.command == "apply":
@@ -696,9 +790,11 @@ def main():
     else:
         if not args.plate and (args.bed is not None or args.gap is not None):
             parser.error("include --plate to use --bed or --gap with generate")
+        insert_options(args.insert, args.insert_step, args.compensation, args.mode, args.deltas)
         raw_source = read_step_snapshot(args.step)
         result = generate(import_step_snapshot(raw_source), args.face, args.output, args.width,
                           args.deltas, args.mode, args.apply, hashlib.sha256(raw_source).hexdigest(),
+                          insert=args.insert, insert_step=args.insert_step, compensation=args.compensation,
                           bed=(args.bed or DEFAULT_BED) if args.plate else None,
                           gap=DEFAULT_GAP if args.gap is None else args.gap)
     print(json.dumps(result, indent=2))
