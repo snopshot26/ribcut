@@ -1,16 +1,22 @@
 """Extract insert-fit coupons from a single solid. Geometry is in millimeters."""
 
 import argparse
+from contextlib import contextmanager
 import hashlib
 import json
 from math import degrees, frexp, hypot, isclose, isfinite, pi, tan
 from pathlib import Path
+import struct
 import sys
 from tempfile import TemporaryDirectory
 from typing import NamedTuple
+from xml.etree import ElementTree as ET
+from zipfile import ZIP_DEFLATED, ZipFile, ZipInfo
 
 
 RADIAL_STOCK = 0.4
+DEFAULT_BED = (220., 220.)
+DEFAULT_GAP = 5.
 
 
 def settings(deltas, mode, width):
@@ -62,13 +68,13 @@ def bore(face):
     mid = ((u + U)/2, (v + V)/2)
     normal = face.normalAt(*mid)
     # Evaluate each endpoint on the actual placed surface, including reversed axes.
-    at = lambda t: face.valueAt(mid[0], t)
-    axis = at(V) - at(v)
+    base = face.valueAt(mid[0], v)
+    axis = face.valueAt(mid[0], V) - base
     axis.normalize()
     across = face.valueAt(u, mid[1]) - face.valueAt(*mid)
     if normal.dot(across) <= 0:
         raise ValueError("External cylinder")
-    start = at(v) + across * 0.5
+    start = base + across * 0.5
     return start, axis, length, radius
 
 
@@ -201,6 +207,203 @@ def digest(path):
     return hashlib.sha256(Path(path).read_bytes()).hexdigest()
 
 
+@contextmanager
+def new_run(output, data):
+    target = Path(output).absolute()
+    if target.exists() or target.is_symlink():
+        raise ValueError("Output already exists. Choose a new folder")
+    target.parent.mkdir(parents=True, exist_ok=True)
+    with TemporaryDirectory(dir=target.parent) as tmpdir:
+        tmp = Path(tmpdir)
+        yield tmp
+        (tmp / "manifest.json").write_text(json.dumps(data, indent=2, allow_nan=False) + "\n")
+        if target.exists():
+            raise ValueError("Output already exists. Choose a new folder")
+        tmp.rename(target)
+
+
+def trial_mesh(folder, trial, number):
+    """Index identical binary STL vertices without rounding or changing winding."""
+    label = f"{number:02d}"
+    if (not isinstance(trial, dict) or trial.get("id") != label
+            or trial.get("stl") != label + ".stl"):
+        raise ValueError(f"Expected trial {label} and {label}.stl in order")
+    diameter = trial.get("diameter_mm")
+    if type(diameter) not in (int, float) or not isfinite(diameter) or diameter <= 0:
+        raise ValueError(f"Invalid diameter for trial {label}")
+    raw = (folder / trial["stl"]).read_bytes()
+    if hashlib.sha256(raw).hexdigest() != trial.get("stl_sha256"):
+        raise ValueError(f"STL hash mismatch for trial {label}")
+    if len(raw) <= 84 or len(raw) != 84 + 50 * struct.unpack_from("<I", raw, 80)[0]:
+        raise ValueError(f"Invalid binary STL for trial {label}")
+    indices, faces, fans = {}, [], {}
+    volume6 = 0.
+    for xyz in struct.iter_unpack("<12x9f2x", memoryview(raw)[84:]):
+        if not all(map(isfinite, xyz)):
+            raise ValueError(f"Non-finite coordinates in trial {label}")
+        a, b, c = xyz[:3], xyz[3:6], xyz[6:]
+        face = tuple(indices.setdefault(v, len(indices)) for v in (a, b, c))
+        faces.append(face)
+        i, j, k = face
+        # The oriented link at a vertex must form exactly one closed ring.
+        for center, left, right in ((i, j, k), (j, k, i), (k, i, j)):
+            ring = fans.setdefault(center, {})
+            if left in ring:
+                raise ValueError(f"Non-manifold edge or inconsistent winding in trial {label}")
+            ring[left] = right
+        # Use a mesh vertex as volume reference to avoid cancellation far from the origin.
+        if len(faces) == 1:
+            origin = a
+        u, v, w = (tuple(x-y for x, y in zip(p, a)) for p in (b, c, origin))
+        normal = (u[1]*v[2]-u[2]*v[1], u[2]*v[0]-u[0]*v[2], u[0]*v[1]-u[1]*v[0])
+        if not any(normal):
+            raise ValueError(f"Degenerate triangle in trial {label}")
+        volume6 -= sum(x*y for x, y in zip(normal, w))
+    for ring in fans.values():
+        start = current = next(iter(ring))
+        for n in range(len(ring)):
+            if current not in ring:
+                raise ValueError(f"Open mesh in trial {label}")
+            current = ring[current]
+            if current == start and n + 1 < len(ring):
+                raise ValueError(f"Disconnected vertex fan in trial {label}")
+        if current != start or len(ring) < 3:
+            raise ValueError(f"Open mesh or duplicate faces in trial {label}")
+
+    # Separate shells require containment checks to distinguish cavities
+    # from unrelated geometry. Keep plate generation conservative.
+    seen, todo = {0}, [0]
+    while todo:
+        for neighbor in fans[todo.pop()]:
+            if neighbor not in seen:
+                seen.add(neighbor)
+                todo.append(neighbor)
+    if len(seen) != len(indices):
+        raise ValueError(f"3MF requires one connected surface in trial {label}")
+    if volume6 <= 0:
+        raise ValueError(f"Expected positive oriented volume in trial {label}")
+    return list(indices), faces
+
+
+def plate_layout(meshes, bed, gap):
+    """Center a grid of maximum mesh footprints, filling X before moving along Y."""
+    if len(bed) != 2 or not all(isfinite(x) and x > 0 for x in (*bed, gap)):
+        raise ValueError("Supply two positive finite bed dimensions and a positive finite gap")
+    resolution = 2.0 ** (frexp(max(bed))[1] - 24)
+    if resolution > 0.005:
+        raise ValueError("Bed dimensions exceed 0.005 mm placement precision")
+    if gap < 0.01:
+        raise ValueError("Use a trial gap of at least 0.01 mm")
+    bounds = []
+    for vertices, _ in meshes:
+        axes = list(zip(*vertices))
+        low = list(map(min, axes))
+        size = [max(axis)-lo for axis, lo in zip(axes, low)]
+        bounds.append((low, size))
+    width, depth, _ = map(max, zip(*(size for _, size in bounds)))
+    count = len(meshes)
+    if width > bed[0]:
+        raise ValueError(f"Trial width {width:g} mm exceeds the bed width {bed[0]:g} mm")
+    columns = max(n for n in range(1, count+1) if n*width + (n-1)*gap <= bed[0])
+    rows = (count + columns-1) // columns
+    span = [columns*width + (columns-1)*gap, rows*depth + (rows-1)*gap]
+    if span[1] > bed[1]:
+        raise ValueError(f"Trial grid needs {span[1]:g} mm of bed depth, got {bed[1]:g} mm")
+    x0, y0 = ((limit-used)/2 for limit, used in zip(bed, span))
+    positions = []
+    for index, (low, size) in enumerate(bounds):
+        row, col = divmod(index, columns)
+        minimum = [x0 + col*(width+gap), y0 + row*(depth+gap), 0.]
+        shift = [x-lo for x, lo in zip(minimum, low)]
+        positions.append(dict(row=row+1, column=col+1, translation_mm=shift,
+                              minimum_mm=minimum, size_mm=size))
+    return span, positions
+
+
+def write_plate(source, output, trials, bed, gap):
+    if not isinstance(trials, list) or not 1 <= len(trials) <= 20:
+        raise ValueError("Expected 1 to 20 trials")
+    meshes = [trial_mesh(source, trial, n) for n, trial in enumerate(trials, 1)]
+    span, positions = plate_layout(meshes, bed, gap)
+    model = ET.Element("model", {"unit": "millimeter", "xml:lang": "en-US",
+                                 "xmlns": "http://schemas.microsoft.com/3dmanufacturing/core/2015/02"})
+    resources = ET.SubElement(model, "resources")
+    build = ET.SubElement(model, "build")
+    for number, (trial, mesh, item) in enumerate(zip(trials, meshes, positions), 1):
+        name = f"Trial {trial['id']} · Ø{trial['diameter_mm']:.10g} mm"
+        item.update(object_id=number, name=name, id=trial["id"], diameter_mm=trial["diameter_mm"],
+                    stl=trial["stl"], stl_sha256=trial["stl_sha256"])
+        obj = ET.SubElement(resources, "object", id=str(number), type="model", name=name)
+        geometry = ET.SubElement(obj, "mesh")
+        vertices = ET.SubElement(geometry, "vertices")
+        triangles = ET.SubElement(geometry, "triangles")
+        for x, y, z in mesh[0]:
+            ET.SubElement(vertices, "vertex", x=str(x), y=str(y), z=str(z))
+        for i, j, k in mesh[1]:
+            ET.SubElement(triangles, "triangle", v1=str(i), v2=str(j), v3=str(k))
+        transform = "1 0 0 0 1 0 0 0 1 " + " ".join(map(str, item["translation_mm"]))
+        ET.SubElement(build, "item", objectid=str(number), transform=transform)
+
+    types = ET.Element("Types", xmlns="http://schemas.openxmlformats.org/package/2006/content-types")
+    ET.SubElement(types, "Default", Extension="rels",
+                  ContentType="application/vnd.openxmlformats-package.relationships+xml")
+    ET.SubElement(types, "Default", Extension="model",
+                  ContentType="application/vnd.ms-package.3dmanufacturing-3dmodel+xml")
+    rels = ET.Element("Relationships", xmlns="http://schemas.openxmlformats.org/package/2006/relationships")
+    ET.SubElement(rels, "Relationship", Target="/3D/3dmodel.model", Id="rel-1",
+                  Type="http://schemas.microsoft.com/3dmanufacturing/2013/01/3dmodel")
+    path = output / "plate.3mf"
+    with ZipFile(path, "x") as package:
+        for key, root in (("[Content_Types].xml", types), ("_rels/.rels", rels),
+                          ("3D/3dmodel.model", model)):
+            # A fixed ZIP timestamp makes repeat runs comparable.
+            xml = ET.tostring(root, encoding="utf-8", xml_declaration=True)
+            package.writestr(ZipInfo(key), xml, compress_type=ZIP_DEFLATED)
+    return dict(file=path.name, sha256=digest(path), bed_mm=list(bed), gap_mm=gap,
+                footprint_mm=span, objects=positions)
+
+
+def check_labels(manifest):
+    """Check each printed label against the recorded adjustment, in input order."""
+    def number(value):
+        return type(value) in (int, float) and isfinite(value)
+
+    if not isinstance(manifest, dict) or type(manifest.get("schema")) is not int or manifest["schema"] != 1:
+        raise ValueError("Expected a RibCut trial manifest")
+    nominal = manifest.get("diameter_mm")
+    changes = manifest.get("input_deltas_mm")
+    variants = manifest.get("variants")
+    mode = manifest.get("input_mode")
+    if (not number(nominal) or nominal <= 0 or mode not in ("diameter", "radius")
+            or not isinstance(changes, list) or not isinstance(variants, list)
+            or not 1 <= len(changes) == len(variants) <= 20):
+        raise ValueError("Incomplete trial settings or mismatched variant count")
+    diameters = []
+    for index, (change, trial) in enumerate(zip(changes, variants), 1):
+        if not isinstance(trial, dict) or not all(map(number, (
+                change, trial.get("delta_mm"), trial.get("diameter_mm")))):
+            raise ValueError(f"Invalid settings for trial {index:02d}")
+        delta = change * (2 if mode == "radius" else 1)
+        diameter = nominal + delta
+        if (diameter < 0.2 or not isclose(delta, trial["delta_mm"], abs_tol=1e-9, rel_tol=0)
+                or not isclose(diameter, trial["diameter_mm"], abs_tol=1e-9, rel_tol=0)
+                or any(abs(diameter - other) < 0.01 - 1e-9 for other in diameters)):
+            raise ValueError(f"Inconsistent diameter or adjustment for trial {index:02d}")
+        diameters.append(diameter)
+
+
+def plate(trials, output, bed=DEFAULT_BED, gap=DEFAULT_GAP):
+    """Package an existing trial run with no dependency on FreeCAD."""
+    source = Path(trials)
+    raw = (source / "manifest.json").read_bytes()
+    manifest = json.loads(raw)
+    check_labels(manifest)
+    data = dict(schema=1, trials_manifest_sha256=hashlib.sha256(raw).hexdigest())
+    with new_run(output, data) as tmp:
+        data["plate"] = write_plate(source, tmp, manifest["variants"], bed, gap)
+    return data
+
+
 def export(shape, folder, name):
     import Mesh
     step = folder / (name + ".step")
@@ -222,14 +425,11 @@ def export(shape, folder, name):
 
 
 def generate(shape, face, output, width=24., deltas="-0.1,0,0.1", mode="diameter",
-             apply=None, source_hash=None):
+             apply=None, source_hash=None, *, bed=None, gap=DEFAULT_GAP):
     cad()
     values = settings(deltas, mode, width)
     if apply is not None and not 1 <= apply <= len(values):
         raise ValueError("Choose an existing trial number for --apply")
-    target = Path(output).absolute()
-    if target.exists():
-        raise ValueError("Output already exists. Choose a new folder")
     shape = valid(shape)
     if not 1 <= face <= len(shape.Faces):
         raise ValueError("Invalid face index")
@@ -253,9 +453,7 @@ def generate(shape, face, output, width=24., deltas="-0.1,0,0.1", mode="diameter
     if point:
         data["drill_point"] = dict(included_angle_deg=degrees(2*point.half_angle),
                                    depth_mm=point.height(radius), direction=list(point.direction))
-    target.parent.mkdir(parents=True, exist_ok=True)
-    with TemporaryDirectory(dir=target.parent) as tmpdir:
-        tmp = Path(tmpdir)
+    with new_run(output, data) as tmp:
         for i, (delta, new) in enumerate(zip(values, radii), 1):
             label = f"{i:02d}"
             coupon = resize(blank, start, axis, length, radius, new, point)
@@ -266,8 +464,8 @@ def generate(shape, face, output, width=24., deltas="-0.1,0,0.1", mode="diameter
             if i == apply:
                 full = resize(shape, start, axis, length, radius, new, point)
                 data["full_part"] = dict(id=label, **export(full, tmp, "full-" + label))
-        (tmp / "manifest.json").write_text(json.dumps(data, indent=2) + "\n")
-        tmp.rename(target)
+        if bed is not None:
+            data["plate"] = write_plate(tmp, tmp, data["variants"], bed, gap)
     return data
 
 
@@ -304,14 +502,29 @@ def main():
     gen.add_argument("--mode", choices=("radius", "diameter"), default="diameter")
     gen.add_argument("--deltas", default="-0.1,0,0.1")
     gen.add_argument("--apply", type=int)
+    gen.add_argument("--plate", action="store_true", help="include a 3MF plate of the trial coupons")
+    pack = sub.add_parser("plate", help="pack an existing trial run without FreeCAD")
+    pack.add_argument("trials", help="folder with manifest.json and original numbered STLs")
+    pack.add_argument("output", help="new folder for plate.3mf and manifest.json")
+    for command in (gen, pack):
+        command.add_argument("--bed", type=float, nargs=2, metavar=("X", "Y"),
+                             help="usable plate width and depth in mm (default 220 220)")
+        command.add_argument("--gap", type=float, help="minimum trial separation in mm (default 5)")
     args = parser.parse_args()
     if args.command == "sample":
         result = sample(args.folder)
     elif args.command == "inspect":
         result = list(candidates(load_step(args.step)))
+    elif args.command == "plate":
+        result = plate(args.trials, args.output, args.bed or DEFAULT_BED,
+                       DEFAULT_GAP if args.gap is None else args.gap)
     else:
+        if not args.plate and (args.bed is not None or args.gap is not None):
+            parser.error("include --plate to use --bed or --gap with generate")
         result = generate(load_step(args.step), args.face, args.output, args.width,
-                          args.deltas, args.mode, args.apply, digest(args.step))
+                          args.deltas, args.mode, args.apply, digest(args.step),
+                          bed=(args.bed or DEFAULT_BED) if args.plate else None,
+                          gap=DEFAULT_GAP if args.gap is None else args.gap)
     print(json.dumps(result, indent=2))
 
 

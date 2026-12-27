@@ -1,0 +1,94 @@
+{
+  "schema": 1,
+  "trials_manifest_sha256": "89c2629f5a2f16b53b84e8376febf8451f64b2d8a6aa43054b224b03c10029c6",
+  "plate": {
+    "file": "plate.3mf",
+    "sha256": "8a07cacb0a30826d74e6b7c2b746253e8317a19dfd4a4399c2328b78f9d7917f",
+    "bed_mm": [
+      220.0,
+      220.0
+    ],
+    "gap_mm": 5.0,
+    "footprint_mm": [
+      82.0,
+      24.0
+    ],
+    "objects": [
+      {
+        "row": 1,
+        "column": 1,
+        "translation_mm": [
+          81.0,
+          110.0,
+          0.0
+        ],
+        "minimum_mm": [
+          69.0,
+          98.0,
+          0.0
+        ],
+        "size_mm": [
+          24.0,
+          24.0,
+          15.0
+        ],
+        "object_id": 1,
+        "name": "Trial 01 \u00b7 \u00d84.1 mm",
+        "id": "01",
+        "diameter_mm": 4.1000000000000005,
+        "stl": "01.stl",
+        "stl_sha256": "3eab8f150a19f9ec25424e58becc211fa7c56a4c05d279e85284fef7f12db711"
+      },
+      {
+        "row": 1,
+        "column": 2,
+        "translation_mm": [
+          110.0,
+          110.0,
+          0.0
+        ],
+        "minimum_mm": [
+          98.0,
+          98.0,
+          0.0
+        ],
+        "size_mm": [
+          24.0,
+          24.0,
+          15.0
+        ],
+        "object_id": 2,
+        "name": "Trial 02 \u00b7 \u00d84.2 mm",
+        "id": "02",
+        "diameter_mm": 4.2,
+        "stl": "02.stl",
+        "stl_sha256": "ba6cef0ffa9367ded0f6fd1f6e6f10b0c1902f75ce95fee9561facac758ff595"
+      },
+      {
+        "row": 1,
+        "column": 3,
+        "translation_mm": [
+          139.0,
+          110.0,
+          0.0
+        ],
+        "minimum_mm": [
+          127.0,
+          98.0,
+          0.0
+        ],
+        "size_mm": [
+          24.0,
+          24.0,
+          15.0
+        ],
+        "object_id": 3,
+        "name": "Trial 03 \u00b7 \u00d84.3 mm",
+        "id": "03",
+        "diameter_mm": 4.3,
+        "stl": "03.stl",
+        "stl_sha256": "11255a7b1e23bb70613831e8904a728261256729ce44e7b91a843356b9242f20"
+      }
+    ]
+  }
+}

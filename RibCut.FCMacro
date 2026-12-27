@@ -8,6 +8,37 @@ import FreeCADGui as Gui
 from PySide import QtWidgets as Qt
 
 
+def plate_options(parent, title, engine):
+    dialog = Qt.QDialog(parent)
+    dialog.setWindowTitle(title)
+    form = Qt.QFormLayout(dialog)
+    enabled = Qt.QCheckBox("STEP + STL + 3MF plate")
+    form.addRow(enabled)
+    values = []
+    for name, default in zip(("Usable width X", "Usable depth Y", "Trial gap"),
+                             (*engine.DEFAULT_BED, engine.DEFAULT_GAP)):
+        spin = Qt.QDoubleSpinBox()
+        spin.setRange(0.01, 10000.)
+        spin.setValue(default)
+        spin.setSuffix(" mm")
+        spin.setEnabled(False)
+        enabled.toggled.connect(spin.setEnabled)
+        form.addRow(name, spin)
+        values.append(spin)
+    form.addRow(Qt.QLabel("Only coupons go on the plate. Original orientation is preserved."))
+    buttons = Qt.QDialogButtonBox(Qt.QDialogButtonBox.Ok | Qt.QDialogButtonBox.Cancel)
+    buttons.accepted.connect(dialog.accept)
+    buttons.rejected.connect(dialog.reject)
+    form.addRow(buttons)
+    execute = dialog.exec if hasattr(dialog, "exec") else dialog.exec_
+    if execute() != Qt.QDialog.Accepted:
+        return None
+    if not enabled.isChecked():
+        return {}
+    x, y, gap = (spin.value() for spin in values)
+    return dict(bed=(x, y), gap=gap)
+
+
 def run():
     parent = Gui.getMainWindow()
     selected = Gui.Selection.getSelectionEx()
@@ -45,6 +76,9 @@ def run():
     choice, ok = Qt.QInputDialog.getItem(parent, title, "Also export full part?", options, 0, False)
     if not ok:
         return
+    settings = plate_options(parent, title, engine)
+    if settings is None:
+        return
     folder = Qt.QFileDialog.getExistingDirectory(parent, "Choose a parent directory for new trials")
     if not folder:
         return
@@ -53,8 +87,10 @@ def run():
     while output.exists():
         n += 1
         output = Path(folder) / f"RibCut-{n}"
-    engine.generate(shape, index, output, width, deltas, mode, options.index(choice) or None)
-    Qt.QMessageBox.information(parent, title, f"Saved {len(changes)} trials and manifest in {output}")
+    engine.generate(shape, index, output, width, deltas, mode, options.index(choice) or None,
+                    **settings)
+    files = "trials, plate.3mf and manifest" if settings else "trials and manifest"
+    Qt.QMessageBox.information(parent, title, f"Saved {len(changes)} {files} in {output}")
 
 
 try:

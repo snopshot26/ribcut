@@ -7,7 +7,7 @@ Compare insert fit in a cutout of the actual part. The included example is a 64 
 1. Put `RibCut.FCMacro` and `ribcut.py` together in your FreeCAD macro directory. Open a single STEP solid such as `examples/bracket.step` as a standalone object at the document root.
 2. Select the **inside curved wall** of the center hole. Choose Macro → Macros, select RibCut and execute it.
 3. Check the nominal diameter in the dialog title, enter the square width in mm, choose diameter or radius and enter signed changes separated by commas.
-4. Choose **Coupons only** for your first run. Choose a parent directory. The macro creates a new RibCut folder there, adding a number if necessary. It works on a copy of the selected shape.
+4. Choose **Coupons only** for your first run. To print them together, check **STEP + STL + 3MF plate** and set your usable bed width, depth and gap. Choose a parent directory. The macro creates a new RibCut folder there, adding a number if necessary. It works on a copy of the selected shape.
 5. After a physical trial, repeat with identical settings and choose the matching trial number to also export the complete adjusted part.
 
 ## Command line
@@ -31,9 +31,39 @@ Inspect lists cylindrical walls with one-based face numbers, axis, starting poin
 
 Both commands make the same three diameters. Trial 01 is Ø4.1 mm, 02 is Ø4.2 mm and 03 is Ø4.3 mm. The second command also creates `full-03.step` and `full-03.stl` as an example selection. No physical fit result is implied. Use a fresh output directory for each run. The tests skip CAD cases when FreeCAD is missing.
 
+## Print a trial plate
+
+From the repository root, package the sample trials with standard Python. This command reads the run’s `manifest.json` and numbered binary STLs. It leaves the original folder untouched. You can repeat it with another bed size and a fresh output folder without running FreeCAD.
+
+```sh
+python3 ribcut.py plate examples/trials demo/plate --bed 220 220 --gap 5
+```
+
+For a new FreeCAD run, add `--plate` to `generate`. Either workflow defaults to 220 mm along X, 220 mm along Y and 5 mm between coupons. Supply positive finite bed dimensions and a gap of at least 0.01 mm. Use a rectangular area clear of clips, purge lines and other obstacles. Allow space for brims and supports.
+
+```sh
+/usr/bin/python3 ribcut.py generate examples/bracket.step demo/combined --face 15 --plate --bed 180 180 --gap 6
+```
+
+Open `plate.3mf` in your slicer as separate objects. Select your printer and process settings. Disable automatic arrangement and rotation. Verify the preview before printing, especially if the source has a tilted base. The plate contains only the numbered coupons. Even with `--apply`, the adjusted full part stays in its own STEP and STL files.
+
+On the default bed, the sample occupies **82 × 24 mm**. Looking down with +X to the right and +Y up, read the row from left to right.
+
+| Slicer object | X range (mm) | Y range (mm) |
+| --- | --- | --- |
+| Trial 01 · Ø4.1 mm | 69–93 | 98–122 |
+| Trial 02 · Ø4.2 mm | 98–122 | 98–122 |
+| Trial 03 · Ø4.3 mm | 127–151 | 98–122 |
+
+The plate exporter requires one connected mesh surface per coupon. Use the standalone STEP and STL files for parts with fully enclosed cavities. The packer checks diameter labels against the recorded settings and verifies the mesh hashes. Keep the original manifest with the run. It cannot independently remeasure a bore from a replacement manifest and mesh.
+
+RibCut centers a grid using the largest trial width and depth, fills each row along +X and starts the next row at higher Y. For example, `--bed 50 50 --gap 2` puts the first two bracket trials in row 1 and the third at the left of row 2. Each object moves by translation alone until its lowest vertex sits at Z = 0. A grid that exceeds the bed, a changed STL hash or a failed mesh check stops export and leaves no partial run. Check Z clearance, bed contact, supports and the slicer’s final placement yourself.
+
+Use the `plate.objects` list in the output `manifest.json` as a pickup map. Each entry records the trial ID, diameter, object name, one-based row and column, source STL hash, XYZ translation, placed minimum corner and size in mm. The manifest also stores the 3MF hash and footprint. A standalone plate run includes the source manifest hash. Label each coupon before lifting it from the bed. The names exist in the file only.
+
 ## Reading and printing a run
 
-- STEP and STL pairs use numbered filenames in input order. Keep trials separate and mark each after printing. There are no embossed labels. Files share the source coordinates, so arrange them by translation in your slicer and disable automatic rotation. STL coordinates are in mm.
+- STEP and STL pairs use numbered filenames in input order and retain the source coordinates. If you import individual STLs, use mm and arrange them by translation with automatic rotation disabled.
 - Match the planned build orientation, material, walls, infill and slicer settings. Check the sliced base and overhangs. A coupon changes heat flow and structural support at its cut boundaries. Verify the chosen fit on a full part.
 - `manifest.json` records face number, geometry, FreeCAD version, inputs, volumes in mm³ and SHA-256 digests for exported files. Each trial's `delta_mm` is a **diameter** change. The CLI includes a source STEP digest. The macro uses an in-memory shape and leaves this field null. STEP timestamps and hashes can vary between runs.
 

@@ -2,7 +2,7 @@
 
 **Print the mounting boss before committing to the whole enclosure.** Select an insert hole in FreeCAD. RibCut keeps the nearby base and ribs, then exports a set of small test pieces with different bore diameters.
 
-[**Rotate the models and download a trial**](https://snopshot26.github.io/ribcut/) · [FreeCAD setup](USAGE.md#freecad-desktop) · [Headless workflow](USAGE.md#command-line)
+[**Rotate the models and download a trial**](https://snopshot26.github.io/ribcut/) · [**Download all three trials in one 3MF**](https://snopshot26.github.io/ribcut/bracket.3mf) · [FreeCAD setup](USAGE.md#freecad-desktop) · [Headless workflow](USAGE.md#command-line)
 
 [![The source bracket and its 24 mm square cutout rotate together. Both have a hollow boss and a reinforcement on one side.](assets/coupon.gif)](https://snopshot26.github.io/ribcut/)
 
@@ -21,11 +21,25 @@ Open the [3D workbench](https://snopshot26.github.io/ribcut/), switch between th
 
 Trial 02 has **77.6% less solid volume**. The three trials together have about **32.7% less** than one original bracket. Print time and filament usage depend on slicing. The samples have been checked in CAD and have yet to be tested on a printer.
 
+## One plate, three independent objects
+
+[Open the example plate](https://snopshot26.github.io/ribcut/bracket.3mf) in a slicer. The three objects are named by trial and bore diameter. The [layout file](docs/layout.json) maps each position to its STL digest. Identify the specimens before removing them from the bed. Auto-arrange can change the order.
+
+Already have a RibCut run? Repack it with Python alone. Use a fresh output folder.
+
+```sh
+python3 ribcut.py plate examples/trials print-run --bed 220 220 --gap 5
+```
+
+The command checks the numbered meshes against the manifest and rejects a grid that cannot fit. Open `print-run/plate.3mf`. Only the trial coupons are included. Verify height, build surface, clearances and print settings in the slicer.
+
+**Round-trip check.** PrusaSlicer 2.9.6 imported three independent objects. Exporting the plate to STL with its placement preserved gave three closed parts, 10,254 triangles and an 82 × 24 × 15 mm bounding box. [Reproduce this check](tools/check_slicer.py) with `python3 tools/check_slicer.py` and PrusaSlicer on PATH.
+
 ## Use your own part
 
 1. Put [RibCut.FCMacro](RibCut.FCMacro) and [ribcut.py](ribcut.py) in the same FreeCAD macro directory. Open a standalone STEP solid.
 2. Select the inside cylindrical face. Run the macro, choose a crop width and enter signed adjustments in millimetres. Check whether you selected diameter or radius.
-3. Choose **Coupons only**. Arrange the exported STLs side by side in the slicer without rotating them. Keep the numbered specimens identifiable.
+3. Choose **Coupons only** and enable **STEP + STL + 3MF plate**. Enter the usable bed size and gap. Check the layout in the slicer before printing.
 4. After testing, rerun with the chosen trial. RibCut exports a separate adjusted full part. Inspect its STEP geometry and confirm fit on the real assembly.
 
 For automated runs, start with `python3 ribcut.py inspect examples/bracket.step` using an interpreter with FreeCAD bindings. The [CLI guide](USAGE.md#command-line) covers selection and generation.
