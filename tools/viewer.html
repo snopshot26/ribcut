@@ -119,13 +119,13 @@ h1{margin-top:24px}.intro{font-size:15px;margin-bottom:18px}
 </aside></div>
 <section class="plate" aria-label="All trials on one plate">
 <p><b>All three trials · one 3MF</b>Ø4.1, 4.2 and 4.3 mm from left to right. The models occupy 82 × 24 mm with 5 mm gaps. Check orientation and placement in your slicer.</p>
-<a download="layout.json" href="data:application/json;base64,@LAYOUT@">Layout JSON</a>
-<a download="bracket.3mf" href="data:model/3mf;base64,@PLATE@">↓ Download plate</a>
+<a download="layout.json" href="layout.json" data-offline="data:application/json;base64,@LAYOUT@">Layout JSON</a>
+<a download="bracket.3mf" href="bracket.3mf" data-offline="data:model/3mf;base64,@PLATE@">↓ Download plate</a>
 </section>
 <section id="guide" class="guide">
 <h2>Try it in FreeCAD</h2>
 <ol>
-<li><strong>Install the macro</strong>Copy <a href="https://github.com/snopshot26/ribcut/blob/main/RibCut.FCMacro">RibCut.FCMacro</a> and <a href="https://github.com/snopshot26/ribcut/blob/main/ribcut.py">ribcut.py</a> into the same FreeCAD macro folder.</li>
+<li><strong>Install the macro</strong>Unpack the <a href="https://github.com/snopshot26/ribcut/releases/download/v0.2.0/RibCut-FreeCAD.zip">FreeCAD bundle</a>. Copy RibCut.FCMacro and ribcut.py into the same macro folder.</li>
 <li><strong>Cut a test section</strong>Open the source STEP. Select the inner wall of the center bore and run RibCut. Set width to 24 mm and diameter changes to −0.1, 0, +0.1 mm.</li>
 <li><strong>Check the fit</strong>Choose Coupons only, then enable the 3MF plate. Print each trial in the planned orientation and material. Run again with the chosen trial and verify fit on the full part.</li>
 </ol>
@@ -137,6 +137,10 @@ h1{margin-top:24px}.intro{font-size:15px;margin-bottom:18px}
 </main>
 <script>
 'use strict';
+// Use regular downloads on Pages and embedded copies when opened from disk.
+if (location.protocol === 'file:') {
+  for (const link of document.querySelectorAll('a[data-offline]')) link.href = link.dataset.offline;
+}
 const parts = @PARTS@;
 const $ = id => document.getElementById(id);
 const canvas = document.querySelector('canvas'), ctx = canvas.getContext('2d');

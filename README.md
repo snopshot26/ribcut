@@ -2,7 +2,7 @@
 
 **Print the mounting boss before committing to the whole enclosure.** Select an insert hole in FreeCAD. RibCut keeps the nearby base and ribs, then exports a set of small test pieces with different bore diameters.
 
-[**Rotate the models and download a trial**](https://snopshot26.github.io/ribcut/) · [**Download all three trials in one 3MF**](https://snopshot26.github.io/ribcut/bracket.3mf) · [FreeCAD setup](USAGE.md#freecad-desktop) · [Headless workflow](USAGE.md#command-line)
+[**Rotate the models and download a trial**](https://snopshot26.github.io/ribcut/) · [**Download all three trials in one 3MF**](https://snopshot26.github.io/ribcut/bracket.3mf) · [FreeCAD bundle](https://github.com/snopshot26/ribcut/releases/latest) · [Setup](USAGE.md#freecad-desktop) · [Headless workflow](USAGE.md#command-line)
 
 [![The source bracket and its 24 mm square cutout rotate together. Both have a hollow boss and a reinforcement on one side.](assets/coupon.gif)](https://snopshot26.github.io/ribcut/)
 
