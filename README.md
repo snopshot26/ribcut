@@ -30,10 +30,21 @@ Trial 02 has **77.6% less solid volume**. The three trials together have about *
 
 For automated runs, start with `python3 ribcut.py inspect examples/bracket.step` using an interpreter with FreeCAD bindings. The [CLI guide](USAGE.md#command-line) covers selection and generation.
 
+## Try a drilled bore from another CAD library
+
+Download the [15 mm M3 standoff from FreeCAD-library](https://github.com/FreeCAD/FreeCAD-library/blob/398e28462638aa1ce4d234d187b169a271d557bf/Mechanical%20Parts/Fasteners/Standoff/Hex-Standoff-M3-15mm-Male-Female.step) as `standoff.step`. This part exercises the drill point handling. It illustrates a CAD operation, without specifying a fit for a threaded insert.
+
+```sh
+python3 ribcut.py inspect standoff.step
+python3 ribcut.py generate standoff.step checks --face 12 --width 4.2 --apply 3
+```
+
+Confirm the selected face first. FreeCAD 1.1.3 assigned face 12 to the Ø3 mm bore with a 7 mm cylindrical section. The three exported STEP files reopened at Ø2.9, 3.0 and 3.1 mm. All kept the 90° included angle. The cone depths changed to 1.45, 1.50 and 1.55 mm respectively, so the largest bore reaches 0.05 mm deeper. Check available material before applying a trial to a full part.
+
 ## How the geometry is checked
 
-[The engine](ribcut.py) intersects the solid with a square prism aligned to the bore axis. Shrinking a hole requires adding material before cutting it again. The expected volume change is the difference between two cylinders of equal depth. RibCut checks that change, validates connected solids and rejects open meshes.
+[The engine](ribcut.py) intersects the solid with a square prism aligned to the bore axis. Shrinking a hole requires adding material before cutting it again. The expected volume change accounts for the cylinders and any conical drill points. RibCut checks that change, validates connected solids and rejects open meshes.
 
 The [test suite](test_ribcut.py) reopens exported STEP and STL files, measures the diameters, probes the remaining rib and base, and repeats the operation on a rotated hole. The [manifest](examples/trials/manifest.json) ties the exports to the input and settings.
 
-**Limits.** Use straight cylindrical bores with planar ends. Read the [geometry limits](USAGE.md#geometry-limits) for unsupported shapes and precision checks. Cutting changes stiffness and cooling. A successful trial cannot establish the strength of a full assembly.
+**Limits.** Use straight cylindrical bores with planar ends or a complete coaxial drill point (90° to 150° included angle). Read the [geometry limits](USAGE.md#geometry-limits) for unsupported shapes and precision checks. Cutting changes stiffness and cooling. A successful trial cannot establish the strength of a full assembly.

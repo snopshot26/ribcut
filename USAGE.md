@@ -41,6 +41,16 @@ Both commands make the same three diameters. Trial 01 is Ø4.1 mm, 02 is Ø4.2 m
 
 The crop is a full-length square prism centered on and parallel to the bore axis. It preserves the original coordinate frame. Enlarge the width to include more reinforcement or reduce it to exclude other features. A disconnected crop fails.
 
-Use one valid solid and a straight, complete, unsplit cylindrical hole with planar ends, either through or blind. Resizing removes stock or fills and redrills only the selected axial span. The engine checks for a complete ring with 0.4 mm radial stock beyond the larger of the nominal and requested radii. This geometry check cannot establish minimum printable wall thickness. It probes 0.1 mm past each end and checks volume changes. Avoid stepped, intersecting, tapered, countersunk and threaded holes. The checks cannot recognize every unsupported feature. Inspect exported STEP before fabrication. Assembly structure, feature history and material metadata are outside the export scope.
+Use one valid solid and a straight, complete, unsplit cylindrical hole. Through holes need planar openings. Blind holes need a planar opening and either a flat bottom or a complete conical drill point. Resizing removes stock or fills and redrills the selected bore, including any supported point. The engine checks for a complete ring with 0.4 mm radial stock beyond the larger of the nominal and requested radii. This geometry check cannot establish minimum printable wall thickness. It probes 0.1 mm past each end and checks volume changes. Avoid stepped, intersecting, tapered, countersunk and threaded holes. The checks cannot recognize every unsupported feature. Inspect exported STEP before fabrication. Assembly structure, feature history and material metadata are outside the export scope.
+
+### Blind holes with drill points
+
+Select the cylindrical wall. RibCut accepts a single untrimmed cone sharing the full circular rim and ending on the bore axis, with a 90° to 150° included angle. It checks that the point is empty and the surrounding cylinder of stock extends at least 0.1 mm past the deepest original or requested apex. A truncated cone, a countersink or a nearby cavity inside this stock envelope will fail the check.
+
+The cylindrical depth and included angle stay fixed. **Widening the hole moves the tip deeper.** For a Ø3 mm hole with a 7 mm straight wall and a 90° point, the original total depth is 8.5 mm. A Ø3.1 mm trial reaches 8.55 mm. Check clearance below the point before using the full part.
+
+In `inspect` and the manifest, `depth_mm` is the straight wall length. For pointed holes the manifest also gives the original point depth, included angle and direction toward the apex in `drill_point`. Add each trial’s `point_depth_mm` to the straight wall length to get its total depth.
+
+### Precision
 
 Use a spacing of at least 0.01 mm between trial diameters and from the nominal bore for nonzero changes. RibCut refuses STL exports if the floating-point coordinate spacing exceeds 0.005 mm. Translate distant source geometry closer to the origin in CAD before extracting the samples.

@@ -119,3 +119,55 @@ class Geometry(unittest.TestCase):
         for hole in rc.candidates(shape):
             with self.assertRaises(ValueError):
                 rc.generate(shape, hole["face"], self.root / "counterbore")
+
+    @staticmethod
+    def drilled(angle=118, floor=3, flat=0):
+        part, v = rc.Part, rc.App.Vector
+        base = part.makeBox(12, 12, 7 + floor, v(-6, -6, 0))
+        height = (1.5 - flat) / math.tan(math.radians(angle/2))
+        cutter = part.makeCylinder(1.5, 7).fuse(part.makeCone(1.5, flat, height, v(0, 0, 7)))
+        return base.cut(cutter)
+
+    def test_drill_point_rotated(self):
+        import Mesh
+        v = rc.App.Vector
+        source = self.drilled()
+        source.rotate(v(), v(0, 1, 0), 90)
+        source.translate(v(5, 2, -4))
+        original = source.Volume
+        hole, = rc.candidates(source)
+        target = self.root / "drilled"
+        data = rc.generate(source, hole["face"], target, width=4.2, apply=1)
+        self.assertAlmostEqual(source.Volume, original)
+        self.assertAlmostEqual(data["drill_point"]["included_angle_deg"], 118)
+        self.assertAlmostEqual(data["drill_point"]["direction"][0], 1)
+        for trial, diameter in zip(data["variants"] + [data["full_part"]], [2.9, 3, 3.1, 2.9]):
+            with self.subTest(file=trial["step"]):
+                part = rc.load_step(target / trial["step"])
+                bore, = rc.candidates(part)
+                self.assertAlmostEqual(bore["diameter_mm"], diameter)
+                self.assertAlmostEqual(bore["depth_mm"], 7)
+                height = diameter/2 / math.tan(math.radians(59))
+                if trial is not data["full_part"]:
+                    self.assertAlmostEqual(trial["point_depth_mm"], height)
+                cone, = [f.Surface for f in part.Faces if isinstance(f.Surface, rc.Part.Cone)]
+                self.assertAlmostEqual(math.degrees(abs(cone.SemiAngle))*2, 118)
+                self.assertAlmostEqual((cone.Apex - v(12 + height, 2, -4)).Length, 0)
+                width = 12 if trial is data["full_part"] else 4.2
+                expected = width**2*10 - math.pi*(diameter/2)**2*(7 + height/3)
+                self.assertAlmostEqual(part.Volume, expected, places=5)
+                self.assertTrue(Mesh.Mesh(str(target / trial["stl"])).isSolid())
+
+    def test_reject_unsupported_points(self):
+        v = rc.App.Vector
+        # The nominal tip fits in 1.62 mm of stock, the largest requested tip does not.
+        unsafe = self.drilled(90).cut(rc.Part.makeCylinder(.1, 3, v(1.75, 0, 7.4)))
+        obstruction = self.drilled(90).fuse(rc.Part.makeCylinder(.1, 1, v(0, 0, 7.9)))
+        for name, part in [("thin", self.drilled(90, floor=1.62)), ("stock", unsafe),
+                           ("obstruction", obstruction), ("truncated", self.drilled(flat=.5)),
+                           ("acute", self.drilled(70)), ("shallow", self.drilled(160))]:
+            with self.subTest(name=name):
+                face = next(h["face"] for h in rc.candidates(part) if h["diameter_mm"] == 3)
+                with self.assertRaisesRegex(ValueError, "drill point"):
+                    rc.generate(part, face, self.root / name, width=4.2)
+                self.assertFalse((self.root / name).exists())

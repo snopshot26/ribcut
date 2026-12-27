@@ -3,10 +3,14 @@
 import argparse
 import hashlib
 import json
-from math import frexp, isclose, isfinite, pi
+from math import degrees, frexp, hypot, isclose, isfinite, pi, tan
 from pathlib import Path
 import sys
 from tempfile import TemporaryDirectory
+from typing import NamedTuple
+
+
+RADIAL_STOCK = 0.4
 
 
 def settings(deltas, mode, width):
@@ -78,7 +82,50 @@ def candidates(shape):
                    start_mm=list(start), axis=list(axis))
 
 
-def enough_wall(shape, start, axis, length, radius, outer):
+class DrillPoint(NamedTuple):
+    base: object
+    direction: object
+    half_angle: float
+
+    def height(self, radius):
+        return radius / tan(self.half_angle)
+
+    def cutter(self, radius):
+        return Part.makeCone(radius, 0, self.height(radius), self.base, self.direction)
+
+
+def drill_point(shape, wall, pos, direction, radius, outer):
+    # Only a complete cone sharing the circular rim can replace a planar end.
+    for edge in wall.Edges:
+        if not isinstance(edge.Curve, Part.Circle) or (edge.Curve.Center - pos).Length > 1e-6:
+            continue
+        for face in shape.ancestorsOfType(edge, Part.Face):
+            cone = face.Surface
+            if not isinstance(cone, Part.Cone):
+                continue
+            point = DrillPoint(pos, direction, abs(cone.SemiAngle))
+            height = point.height(radius)
+            apex = pos + direction * height
+            if not (90 - 1e-6 <= degrees(2*point.half_angle) <= 150 + 1e-6
+                    and (cone.Apex - apex).Length < 1e-6
+                    and cone.Axis.cross(direction).Length < 1e-7
+                    and len(face.Edges) == 3 and any(e.Degenerated for e in face.Edges)
+                    and isclose(edge.Length, 2*pi*radius, rel_tol=1e-7)
+                    and isclose(face.Area, pi*radius*hypot(radius, height), rel_tol=1e-7)):
+                raise ValueError("Expected a complete coaxial drill point (90 to 150 degrees)")
+            # Check the void separately so an obstruction cannot mask missing stock.
+            cavity = point.cutter(radius)
+            depth = point.height(outer - RADIAL_STOCK) + 0.1
+            envelope = Part.makeCylinder(outer, depth, pos, direction)
+            if (abs(shape.common(cavity).Volume) > 1e-7 or
+                    not isclose(shape.common(envelope).Volume, envelope.Volume - cavity.Volume,
+                                rel_tol=1e-7, abs_tol=1e-7)):
+                raise ValueError("Interrupted or insufficient stock around drill point")
+            return point
+    return None
+
+
+def enough_wall(shape, start, axis, length, radius, outer, wall=None):
     # A short end probe alone could mistake a wider counterbore for open air.
     for hole in candidates(shape):
         other_axis = App.Vector(*hole["axis"])
@@ -94,9 +141,13 @@ def enough_wall(shape, start, axis, length, radius, outer):
     envelope = Part.makeCylinder(outer, length, start, axis)
     if not isclose(shape.common(envelope).Volume, ring_volume, rel_tol=1e-6):
         raise ValueError("Interrupted wall or less than 0.4 mm radial stock remaining")
-    # Refuse shoulders, countersinks and curved bottoms in the end neighborhoods.
+    point = None
     openings = 0
     for pos, direction in ((start, -axis), (start + axis*length, axis)):
+        tip = drill_point(shape, wall, pos, direction, radius, outer) if wall else None
+        if tip:
+            point = tip
+            continue
         probe = Part.makeCylinder(outer, 0.1, pos, direction)
         volume = shape.common(probe).Volume
         if abs(volume) < 1e-7:
@@ -105,6 +156,7 @@ def enough_wall(shape, start, axis, length, radius, outer):
             raise ValueError("End is stepped, chamfered, or too thin")
     if not openings:
         raise ValueError("Bore has no open end")
+    return point
 
 
 def crop(shape, start, axis, width):
@@ -120,16 +172,26 @@ def crop(shape, start, axis, width):
     return valid(shape.common(prism))
 
 
-def resize(shape, start, axis, length, radius, new):
+def resize(shape, start, axis, length, radius, new, point=None):
     if new == radius:
         return shape.copy()
     if new < radius:
         # Overlap the existing material. A merely tangent plug is unreliable in OCC.
-        shape2 = shape.fuse(Part.makeCylinder(radius + 0.1, length, start, axis))
+        if point:
+            # Fill through the old apex, using only the verified stock envelope.
+            plug = Part.makeCylinder(radius + 0.1, length + point.height(radius) + 0.05,
+                                     point.base - point.direction*length, point.direction)
+        else:
+            plug = Part.makeCylinder(radius + 0.1, length, start, axis)
+        shape2 = shape.fuse(plug)
     else:
         shape2 = shape
-    result = valid(shape2.cut(Part.makeCylinder(new, length, start, axis)).removeSplitter())
+    cutter = Part.makeCylinder(new, length, start, axis)
     expected = pi * (radius**2 - new**2) * length
+    if point:
+        cutter = cutter.fuse(point.cutter(new))
+        expected += pi/3 * (radius**2 * point.height(radius) - new**2 * point.height(new))
+    result = valid(shape2.cut(cutter).removeSplitter())
     if not isclose(result.Volume - shape.Volume, expected, rel_tol=1e-6, abs_tol=1e-6):
         raise ValueError("Unexpected volume change after resizing")
     return result
@@ -171,32 +233,38 @@ def generate(shape, face, output, width=24., deltas="-0.1,0,0.1", mode="diameter
     shape = valid(shape)
     if not 1 <= face <= len(shape.Faces):
         raise ValueError("Invalid face index")
-    start, axis, length, radius = bore(shape.Faces[face-1])
+    wall = shape.Faces[face-1]
+    start, axis, length, radius = bore(wall)
     radii = [radius + delta/2 for delta in values]
     if any(0 < abs(delta) < 0.01 - 1e-9 for delta in values) or any(
         abs(a-b) < 0.01 - 1e-9 for i, a in enumerate(values) for b in values[:i]
     ):
         raise ValueError("Use diameter changes and trial spacing of at least 0.01 mm")
-    outer = max(radius, *radii) + 0.4
+    outer = max(radius, *radii) + RADIAL_STOCK
     if min(radii) < 0.1 or width <= 2*outer:
         raise ValueError("Bore too small or crop too narrow")
-    enough_wall(shape, start, axis, length, radius, outer)
+    point = enough_wall(shape, start, axis, length, radius, outer, wall)
     blank = crop(shape, start, axis, width)
     data = dict(schema=1, freecad_version=".".join(App.Version()[:3]),
                 source_sha256=source_hash, source_volume_mm3=shape.Volume,
                 face=face, diameter_mm=radius*2, start_mm=list(start), axis=list(axis),
                 depth_mm=length, width_mm=width, input_mode=mode,
                 input_deltas_mm=[float(d) for d in deltas.split(",")], variants=[])
+    if point:
+        data["drill_point"] = dict(included_angle_deg=degrees(2*point.half_angle),
+                                   depth_mm=point.height(radius), direction=list(point.direction))
     target.parent.mkdir(parents=True, exist_ok=True)
     with TemporaryDirectory(dir=target.parent) as tmpdir:
         tmp = Path(tmpdir)
         for i, (delta, new) in enumerate(zip(values, radii), 1):
             label = f"{i:02d}"
-            coupon = resize(blank, start, axis, length, radius, new)
+            coupon = resize(blank, start, axis, length, radius, new, point)
             data["variants"].append(dict(id=label, diameter_mm=new*2, delta_mm=delta,
                                          **export(coupon, tmp, label)))
+            if point:
+                data["variants"][-1]["point_depth_mm"] = point.height(new)
             if i == apply:
-                full = resize(shape, start, axis, length, radius, new)
+                full = resize(shape, start, axis, length, radius, new, point)
                 data["full_part"] = dict(id=label, **export(full, tmp, "full-" + label))
         (tmp / "manifest.json").write_text(json.dumps(data, indent=2) + "\n")
         tmp.rename(target)
