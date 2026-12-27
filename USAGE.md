@@ -54,7 +54,11 @@ Use `python3 ribcut.py inserts` to list supported parts without FreeCAD. Match t
 | `cnc-m3x5.7` | 5.7 | 4.6 | 4.0 | 1.6 | 6.7 | 5.7 |
 | `cnc-m4x8.1` | 8.1 | 6.3 | 5.7 | 2.1 | 9.1 | 8.1 |
 
-RibCut requires at least L of straight wall for a through hole and L + 1 mm for a blind hole. A conical drill point adds no usable straight depth. **Check W yourself.** The 0.4 mm radial stock check protects the CAD operation. It does not verify the manufacturer's minimum wall, printability, fit or strength.
+RibCut requires at least L of straight wall for a through hole and L + 1 mm for a blind hole. A conical drill point adds no usable straight depth.
+
+With `--insert`, RibCut checks the **entire straight depth** of each resized full part and coupon, even if you export only coupons. Its conservative rule requires uninterrupted material from the trial bore to an outside radius of **max(D1, largest compensated trial diameter) / 2 + W**. For the default M3 trials this is 4.6 / 2 + 1.6 = 3.9 mm. The crop must therefore be at least 7.8 mm wide and the part must contain that ring on every side. A slot, cavity or thin spot can fail the check even beyond the insert length. Widen the crop for a coupon failure. For a full-part failure, inspect the surrounding geometry in CAD.
+
+RibCut subtracts the resized solid from that required ring and rejects any remaining solid. This check is subject to CAD kernel tolerances and excludes the drill point and material below the bore. The separate 0.4 mm radial stock guard protects the resize operation in all modes. Neither check establishes printed wall thickness, fit or strength.
 
 After checking the face number with `inspect`, generate three trials for the M3 × 5.7 insert.
 
@@ -66,7 +70,9 @@ Trial 02 uses D2. Trials 01 and 03 test an experimental ±0.1 mm on **diameter**
 
 For a measured bias, set `--compensation` to the modeled diameter minus the printed diameter in mm. For example, if a Ø4.00 mm test hole prints at Ø3.92 mm, try `--compensation 0.08 --insert-step 0.05` to generate Ø4.03, Ø4.08 and Ø4.13 mm. A negative correction shrinks all three diameters. Use measurements from the same material, printer, orientation and process. RibCut applies no automatic material correction. The default correction is zero.
 
-Profile selection is available on the command line. Use either `--insert` or manual changes via `--mode` and `--deltas`. The usual [precision limits](#precision) apply. The trial, standalone plate and applied manifests retain the `insert` profile, source link, hole type, step, correction and target diameters. Signed `input_deltas_mm` still refer to the original bore. Keep the original run for replay. Both commands check the profile against the recorded settings. Only `apply` rechecks the bore type and geometry against the source STEP. A standalone plate relies on the recorded hole type.
+Profile selection is available on the command line. Use either `--insert` or manual changes via `--mode` and `--deltas`. The usual [precision limits](#precision) apply. The trial, standalone plate and applied manifests retain the `insert` profile, source link, hole type, step, correction and target diameters. Signed `input_deltas_mm` still refer to the original bore. Keep the original run for replay.
+
+New insert runs record `insert.wall_checked` as true and `wall_outer_radius_mm` as the required outside radius. The catalog and older insert runs have `wall_checked` set to false. Both `plate` and `apply` accept those older runs and validate the recorded settings. Standalone `plate` copies the original status without measuring geometry. `apply` verifies the bore type and checks the selected trial’s full part, reconstructed coupon and saved coupon STEP against the wall rule, even for older runs. A successful applied manifest records the new check. Manual runs have no insert wall requirement.
 
 ## Apply a printed trial
 

@@ -15,7 +15,7 @@ python3 ribcut.py inspect examples/bracket.step
 python3 ribcut.py generate examples/bracket.step m3 --face 15 --insert cnc-m3x5.7 --plate
 ```
 
-This M3 trial plate tests **3.9, 4.0 and 4.1 mm**. The middle trial uses the published pilot diameter. The existing bracket demo below uses the original CAD diameter as its center. If a 4.00 mm hole prints at 3.92 mm on your machine, try `--compensation 0.08` with that same process. [Check minimum wall thickness and depth](USAGE.md#size-a-heat-set-insert) before printing. The CLI checks straight depth and machining stock. You still need to verify wall thickness and fit.
+This M3 trial plate tests **3.9, 4.0 and 4.1 mm**. The middle trial uses the published pilot diameter. The existing bracket demo below uses the original CAD diameter as its center. If a 4.00 mm hole prints at 3.92 mm on your machine, try `--compensation 0.08` with that same process. [Check minimum wall thickness and depth](USAGE.md#size-a-heat-set-insert) before printing. With an insert profile the CLI checks straight depth, machining stock and a continuous ring of material in both the coupon and the full model. The default M3 profile requires material out to a 3.9 mm radius along the straight bore. Verify printed dimensions and fit using the [paired trial protocol](FIELD-TEST.md).
 
 ## Start with the bracket
 
@@ -88,3 +88,13 @@ Confirm the selected face first. FreeCAD 1.1.3 assigned face 12 to the Ø3 mm bo
 The [test suite](test_ribcut.py) reopens exported STEP and STL files, measures the diameters, probes the remaining rib and base, and repeats the operation on a rotated hole. The [manifest](examples/trials/manifest.json) ties the exports to the input and settings.
 
 **Limits.** Use straight cylindrical bores with planar ends or a complete coaxial drill point (90° to 150° included angle). Read the [geometry limits](USAGE.md#geometry-limits) for unsupported shapes and precision checks. Cutting changes stiffness and cooling. A successful trial cannot establish the strength of a full assembly.
+
+## Verify a release
+
+[Distribution checks](https://github.com/snopshot26/ribcut/actions/workflows/distribution.yml) rebuild the archives and compare every attached file byte for byte on release publication. The package test compiles the macro, reads the insert catalogue and builds a three-object plate on Linux, Windows and macOS. The separate Linux geometry suite uses FreeCAD. The example 3MF and layout are copied from the tagged checkout.
+
+Starting with v0.6.0, check out the matching tag on Linux with Python 3.12. Download all release assets into `downloaded/`, excluding GitHub's automatic source archives. From a clean checkout and fresh environment run
+
+```sh
+python tools/distribution.py rebuilt --verify downloaded
+```

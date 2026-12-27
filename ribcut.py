@@ -61,6 +61,28 @@ def check_insert_depth(plan, kind, depth):
                          f"for a {kind} hole, got {depth:g} mm")
 
 
+def checked_insert(plan):
+    # Use a common outside radius even when compensation takes a trial past D1.
+    diameter = max(plan["outer_diameter_mm"], *plan["trial_diameters_mm"])
+    return dict(plan, wall_checked=True,
+                wall_outer_radius_mm=round(diameter/2 + plan["min_wall_mm"], 13))
+
+
+def check_insert_wall(shape, geometry, new, plan, part):
+    """The resized solid must contain the entire straight annulus, including its ends."""
+    start, axis, length, _ = geometry
+    outer = plan["wall_outer_radius_mm"]
+    envelope = Part.makeCylinder(outer, length, start, axis)
+    ring = valid(envelope.cut(Part.makeCylinder(new, length, start, axis)))
+    # Test for any missing solid, not a percentage of the total volume. A short
+    # notch on a long bore can be much smaller than a relative volume tolerance.
+    missing = ring.cut(shape)
+    if missing.isNull() or not missing.isValid() or missing.Solids:
+        raise ValueError(f"{plan['id']} requires {plan['min_wall_mm']:g} mm uninterrupted "
+                         f"radial wall in the {part} over the full straight depth "
+                         f"(out to radius {outer:g} mm). Check nearby cuts and crop width")
+
+
 def settings(deltas, mode, width):
     if mode not in ("diameter", "radius"):
         raise ValueError("Use diameter or radius")
@@ -265,6 +287,15 @@ def resize(shape, start, axis, length, radius, new, point=None):
     return result
 
 
+def resize_trial(shape, blank, geometry, new, point, insert, export_full):
+    coupon = resize(blank, *geometry, new, point)
+    full = resize(shape, *geometry, new, point) if insert or export_full else None
+    if insert:
+        check_insert_wall(full, geometry, new, insert, "full part")
+        check_insert_wall(coupon, geometry, new, insert, "coupon")
+    return coupon, full
+
+
 def digest(path):
     return hashlib.sha256(Path(path).read_bytes()).hexdigest()
 
@@ -460,6 +491,10 @@ def check_labels(manifest):
         expected = insert_plan(saved.get("id"), saved.get("step_mm"), saved.get("compensation_mm"))
         kind = saved.get("hole_type")
         check_insert_depth(expected, kind, manifest.get("depth_mm"))
+        if saved.get("wall_checked") is True:
+            expected = checked_insert(expected)
+        elif saved.get("wall_checked") is not False:
+            raise ValueError("Invalid insert wall check status")
         if (mode != "diameter" or saved != dict(expected, hole_type=kind)
                 or not matches(diameters, expected["trial_diameters_mm"], 1e-9)):
             raise ValueError("Insert profile does not match trial settings")
@@ -589,7 +624,7 @@ def generate(shape, face, output, width=24., deltas=None, mode=None,
                 input_deltas_mm=[float(d) for d in deltas.split(",")], variants=[])
     if plan:
         check_insert_depth(plan, kind, length)
-        data["insert"] = dict(plan, hole_type=kind)
+        data["insert"] = checked_insert(dict(plan, hole_type=kind))
     if point:
         data["drill_point"] = point_settings(point, radius)
     with new_run(output, data) as tmp:
@@ -599,13 +634,12 @@ def generate(shape, face, output, width=24., deltas=None, mode=None,
             data.update(source_step=SOURCE_STEP, selected_face=selected_face)
         for i, (delta, new) in enumerate(zip(values, radii), 1):
             label = f"{i:02d}"
-            coupon = resize(blank, start, axis, length, radius, new, point)
+            coupon, full = resize_trial(shape, blank, geometry, new, point, data.get("insert"), i == apply)
             data["variants"].append(dict(id=label, diameter_mm=new*2, delta_mm=delta,
                                          **export(coupon, tmp, label)))
             if point:
                 data["variants"][-1]["point_depth_mm"] = point.height(new)
             if i == apply:
-                full = resize(shape, start, axis, length, radius, new, point)
                 data["full_part"] = dict(id=label, **export(full, tmp, "full-" + label))
         if bed is not None:
             data["plate"] = write_plate(tmp, tmp, data["variants"], bed, gap)
@@ -692,7 +726,9 @@ def apply(source, trials, output, trial, *, expected_manifest_hash=None):
         if plan["hole_type"] != kind:
             raise ValueError("Insert hole type does not match the source")
         check_insert_depth(plan, kind, geometry[2])
-        data["insert"] = plan
+        # Legacy profiles had wall_checked=false. Always test the selected
+        # geometry, regardless of whether generation already checked its wall.
+        data["insert"] = checked_insert(plan)
     selected = {k: chosen[k] for k in ("id", "step", "stl", "step_sha256", "stl_sha256",
                                         "delta_mm", "diameter_mm")}
     if point:
@@ -707,10 +743,12 @@ def apply(source, trials, output, trial, *, expected_manifest_hash=None):
     elif "drill_point" in record or any("point_depth_mm" in item for item in variants):
         raise ValueError("Unexpected drill point settings")
 
-    coupon = resize(blank, *geometry, new, point)
+    coupon, full = resize_trial(shape, blank, geometry, new, point, data.get("insert"), True)
     saved = import_step_snapshot(raw_step)
     if not matches(chosen.get("volume_mm3"), coupon.Volume) or not same_solid(saved, coupon):
         raise ValueError(f"Trial {label} STEP geometry does not match the reconstructed coupon")
+    if "insert" in data:
+        check_insert_wall(saved, geometry, new, data["insert"], "saved coupon")
     selected["volume_mm3"] = coupon.Volume
     data["selected_trial"] = selected
     with new_run(output, data) as tmp:
@@ -718,7 +756,6 @@ def apply(source, trials, output, trial, *, expected_manifest_hash=None):
             rebuilt = export(coupon, Path(scratch), label)
             if rebuilt["stl_sha256"] != chosen["stl_sha256"]:
                 raise ValueError(f"Trial {label} STL differs from the reconstructed coupon")
-        full = resize(shape, *geometry, new, point)
         data["full_part"] = dict(id=label, **export(full, tmp, "full-" + label))
     return data
 
