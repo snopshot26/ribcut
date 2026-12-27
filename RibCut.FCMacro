@@ -1,0 +1,63 @@
+"""Select a cylindrical wall on a standalone solid in FreeCAD before running."""
+
+import importlib.util
+from pathlib import Path
+
+import FreeCAD as App
+import FreeCADGui as Gui
+from PySide import QtWidgets as Qt
+
+
+def run():
+    parent = Gui.getMainWindow()
+    selected = Gui.Selection.getSelectionEx()
+    if len(selected) != 1 or len(selected[0].SubElementNames) != 1:
+        raise ValueError("Select exactly one internal cylindrical wall.")
+    selection = selected[0]
+    name = selection.SubElementNames[0]
+    if not name.startswith("Face") or not name[4:].isdigit():
+        raise ValueError("Select a face on a standalone solid.")
+    obj = selection.Object
+    if obj.getParentGeoFeatureGroup() is not None:
+        raise ValueError("Use a standalone solid in the document root.")
+    shape = obj.Shape.copy()
+    index = int(name[4:])
+    path = Path(globals().get("__file__", App.getUserMacroDir() + "/RibCut.FCMacro"))
+    spec = importlib.util.spec_from_file_location("ribcut", path.with_name("ribcut.py"))
+    engine = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(engine)
+    engine.cad()
+    _, _, length, radius = engine.bore(shape.Faces[index-1])
+    title = f"RibCut | Ø{radius*2:g} × {length:g} mm"
+    width, ok = Qt.QInputDialog.getDouble(parent, title, "Square width (mm)", 24., 1., 2000., 2)
+    if not ok:
+        return
+    mode, ok = Qt.QInputDialog.getItem(parent, title, "Adjust", ["diameter", "radius"], 0, False)
+    if not ok:
+        return
+    deltas, ok = Qt.QInputDialog.getText(parent, title, "Comma-separated changes (mm)",
+                                         Qt.QLineEdit.Normal, "-0.1,0,0.1")
+    if not ok:
+        return
+    changes = engine.settings(deltas, mode, width)
+    options = ["Coupons only"] + [f"Trial {i:02d} · Ø{radius*2+d:g} mm"
+                                  for i, d in enumerate(changes, 1)]
+    choice, ok = Qt.QInputDialog.getItem(parent, title, "Also export full part?", options, 0, False)
+    if not ok:
+        return
+    folder = Qt.QFileDialog.getExistingDirectory(parent, "Choose a parent directory for new trials")
+    if not folder:
+        return
+    output = Path(folder) / "RibCut"
+    n = 1
+    while output.exists():
+        n += 1
+        output = Path(folder) / f"RibCut-{n}"
+    engine.generate(shape, index, output, width, deltas, mode, options.index(choice) or None)
+    Qt.QMessageBox.information(parent, title, f"Saved {len(changes)} trials and manifest in {output}")
+
+
+try:
+    run()
+except Exception as exc:
+    Qt.QMessageBox.warning(Gui.getMainWindow(), "RibCut", str(exc))

@@ -1,0 +1,66 @@
+{
+  "schema": 1,
+  "freecad_version": "1.1.3",
+  "source_sha256": "00e0ff8265442b2b3d22f7dd64727fe034cabebfa36a9075245f4fe64c555937",
+  "source_volume_mm3": 10848.656571629072,
+  "face": 15,
+  "diameter_mm": 4.2,
+  "start_mm": [
+    0.0,
+    1.285879139104721e-16,
+    2.0
+  ],
+  "axis": [
+    0.0,
+    0.0,
+    1.0
+  ],
+  "depth_mm": 13.0,
+  "width_mm": 24.0,
+  "input_mode": "diameter",
+  "input_deltas_mm": [
+    -0.1,
+    0.0,
+    0.1
+  ],
+  "variants": [
+    {
+      "id": "01",
+      "diameter_mm": 4.1000000000000005,
+      "delta_mm": -0.1,
+      "step": "01.step",
+      "stl": "01.stl",
+      "volume_mm3": 2442.0254668314014,
+      "step_sha256": "8d7d748d792d2fb9859e7d2decf6c71a7fb9271494e6299f10e36c6cfd3d85a0",
+      "stl_sha256": "3eab8f150a19f9ec25424e58becc211fa7c56a4c05d279e85284fef7f12db711"
+    },
+    {
+      "id": "02",
+      "diameter_mm": 4.2,
+      "delta_mm": 0.0,
+      "step": "02.step",
+      "stl": "02.stl",
+      "volume_mm3": 2433.551020648343,
+      "step_sha256": "e8d52148fed94f5854ce1d66f151c96ff023e6e8403d907940e477a078b3bdde",
+      "stl_sha256": "ba6cef0ffa9367ded0f6fd1f6e6f10b0c1902f75ce95fee9561facac758ff595"
+    },
+    {
+      "id": "03",
+      "diameter_mm": 4.3,
+      "delta_mm": 0.1,
+      "step": "03.step",
+      "stl": "03.stl",
+      "volume_mm3": 2424.872370942802,
+      "step_sha256": "eef795a93551724988304a5afec98048c8389c80fd689cd634db29f7c3e9841f",
+      "stl_sha256": "11255a7b1e23bb70613831e8904a728261256729ce44e7b91a843356b9242f20"
+    }
+  ],
+  "full_part": {
+    "id": "03",
+    "step": "full-03.step",
+    "stl": "full-03.stl",
+    "volume_mm3": 10839.977921923535,
+    "step_sha256": "3407a9a749188d1bc0597d12758c9dd46d3e63c8e377017cef03fe75a4404363",
+    "stl_sha256": "512bdbb72d7da8a142448d8d62928c56a43b3ca13c766a33213187781068c15a"
+  }
+}

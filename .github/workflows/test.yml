@@ -1,0 +1,21 @@
+name: Verify FreeCAD geometry
+on: [push, pull_request]
+permissions:
+  contents: read
+jobs:
+  geometry:
+    runs-on: ubuntu-latest
+    container: debian:trixie-slim
+    timeout-minutes: 15
+    steps:
+      - name: Install headless FreeCAD bindings
+        run: |
+          apt-get update
+          apt-get install -y --no-install-recommends ca-certificates git python3 libfreecad-python3
+          lib=$(dirname "$(find /usr/lib -name FreeCAD.so -print -quit)")
+          test -f "$lib/Part.so"
+          echo "PYTHONPATH=$lib" >> "$GITHUB_ENV"
+          echo "LD_LIBRARY_PATH=$lib" >> "$GITHUB_ENV"
+      - uses: actions/checkout@v6
+      - run: python3 -c "import FreeCAD, Part, Mesh; print(FreeCAD.Version())"
+      - run: python3 -m unittest discover -v

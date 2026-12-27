@@ -1,2 +1,39 @@
-# ribcut
-Print the mounting boss before the whole enclosure. A FreeCAD macro and CLI that preserve local ribs and generate STEP and STL fit trials from your part.
+# RibCut
+
+**Print the mounting boss before committing to the whole enclosure.** Select an insert hole in FreeCAD. RibCut keeps the nearby base and ribs, then exports a set of small test pieces with different bore diameters.
+
+[**Rotate the models and download a trial**](https://snopshot26.github.io/ribcut/) · [FreeCAD setup](USAGE.md#freecad-desktop) · [Headless workflow](USAGE.md#command-line)
+
+[![The source bracket and its 24 mm square cutout rotate together. Both have a hollow boss and a reinforcement on one side.](assets/coupon.gif)](https://snopshot26.github.io/ribcut/)
+
+## Start with the bracket
+
+A generic diameter gauge gives the same wall around every hole. This bracket has a reinforcing rib on just one side. I wanted to test that geometry before printing the rest of the part.
+
+Open the [3D workbench](https://snopshot26.github.io/ribcut/), switch between the original and Trial 02, then try **Top**. The cutout keeps the bore depth, the material underneath it and the portion of the rib within the crop. You can download every model without installing FreeCAD.
+
+| Model | Bore | Solid volume | Files |
+| --- | ---: | ---: | --- |
+| Original bracket | 4.2 mm | 10,848.7 mm³ | [STEP](examples/bracket.step) · [STL](examples/bracket.stl) |
+| Trial 01 | 4.1 mm | 2,442.0 mm³ | [STEP](examples/trials/01.step) · [STL](examples/trials/01.stl) |
+| Trial 02 | 4.2 mm | 2,433.6 mm³ | [STEP](examples/trials/02.step) · [STL](examples/trials/02.stl) |
+| Trial 03 | 4.3 mm | 2,424.9 mm³ | [STEP](examples/trials/03.step) · [STL](examples/trials/03.stl) |
+
+Trial 02 has **77.6% less solid volume**. The three trials together have about **32.7% less** than one original bracket. Print time and filament usage depend on slicing. The samples have been checked in CAD and have yet to be tested on a printer.
+
+## Use your own part
+
+1. Put [RibCut.FCMacro](RibCut.FCMacro) and [ribcut.py](ribcut.py) in the same FreeCAD macro directory. Open a standalone STEP solid.
+2. Select the inside cylindrical face. Run the macro, choose a crop width and enter signed adjustments in millimetres. Check whether you selected diameter or radius.
+3. Choose **Coupons only**. Arrange the exported STLs side by side in the slicer without rotating them. Keep the numbered specimens identifiable.
+4. After testing, rerun with the chosen trial. RibCut exports a separate adjusted full part. Inspect its STEP geometry and confirm fit on the real assembly.
+
+For automated runs, start with `python3 ribcut.py inspect examples/bracket.step` using an interpreter with FreeCAD bindings. The [CLI guide](USAGE.md#command-line) covers selection and generation.
+
+## How the geometry is checked
+
+[The engine](ribcut.py) intersects the solid with a square prism aligned to the bore axis. Shrinking a hole requires adding material before cutting it again. The expected volume change is the difference between two cylinders of equal depth. RibCut checks that change, validates connected solids and rejects open meshes.
+
+The [test suite](test_ribcut.py) reopens exported STEP and STL files, measures the diameters, probes the remaining rib and base, and repeats the operation on a rotated hole. The [manifest](examples/trials/manifest.json) ties the exports to the input and settings.
+
+**Limits.** Use straight cylindrical bores with planar ends. Read the [geometry limits](USAGE.md#geometry-limits) for unsupported shapes and precision checks. Cutting changes stiffness and cooling. A successful trial cannot establish the strength of a full assembly.

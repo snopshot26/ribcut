@@ -1,0 +1,348 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<title>RibCut · Insert fit trials for FreeCAD</title>
+<style>
+*{box-sizing:border-box}
+:root{--teal:#006454;--ink:#162e2b;--muted:#516661;--line:#d5dfda;--paper:#fafbf8;--mono:ui-monospace,"SFMono-Regular",Consolas,monospace}
+body{margin:0;background:var(--paper);color:var(--ink);font:15px/1.5 system-ui,sans-serif}
+main,nav{width:min(1180px,92%);margin:auto}
+a,button{color:inherit;font-weight:600;text-underline-offset:4px}
+button{cursor:pointer;background:white;border:none;font:inherit}
+button:hover,a:hover{color:var(--teal);background-color:#edf5f1}
+:focus-visible{outline:3px solid #e07220;outline-offset:2px}
+header{border-bottom:1px solid var(--line)}
+nav,.brand,.downloads,.controls,.bar,footer{display:flex;align-items:center}
+nav{height:72px;gap:26px;font-size:14px}
+nav a{text-decoration:none}
+.brand{font-size:24px;font-weight:720;letter-spacing:-1px;margin-right:auto;gap:12px}
+.mark{width:31px;height:28px;background:linear-gradient(90deg,var(--teal) 22%,transparent 22% 37%,var(--teal) 37% 60%,transparent 60% 75%,#d55d28 75%);transform:skew(-17deg)}
+.brand small{font:12px var(--mono);letter-spacing:0;border-left:1px solid var(--line);padding-left:14px;color:var(--muted)}
+h1{font-size:clamp(30px,4vw,48px);letter-spacing:-.047em;line-height:1.12;margin:36px 0 10px;font-weight:620}
+p{margin:0;color:var(--muted)}
+.intro{font-size:16px;margin-bottom:26px}
+.workbench{display:grid;grid-template-columns:1fr 374px;border:1px solid #c7d2cd;border-radius:14px;overflow:hidden;box-shadow:0 6px 14px #29493b07;background:white}
+.stage{position:relative;isolation:isolate;background:radial-gradient(#8fa9a644 .85px,transparent .95px) center / 18px 18px,radial-gradient(ellipse,#f9fcf8,#e9efec);overflow:hidden}
+canvas{position:absolute;inset:0;touch-action:none;cursor:grab;width:100%;height:100%;filter:drop-shadow(1px 13px 10px #1b383524)}
+canvas:active{cursor:grabbing}
+canvas:focus-visible{outline-offset:-4px}
+.bar,.controls{position:absolute;left:22px;right:22px;justify-content:space-between;gap:10px;pointer-events:none}
+.bar{top:20px;font:12px var(--mono);color:#395650}
+.bar span{display:flex;gap:8px;align-items:center}
+.bar span:before{content:"";width:8px;height:8px;background:var(--teal)}
+.controls{bottom:20px}
+.group{display:flex;border:1px solid #c8d6d2;border-radius:7px;background:white;pointer-events:auto;box-shadow:0 2px 3px #21463909}
+.group button{background:transparent;font-size:13px;font-weight:550;padding:8px 14px;border-radius:6px}
+.group button:hover,.group button[aria-pressed=true]{background:#dcece5;color:#005647}
+.group.zoom button{width:39px;font:20px/20px system-ui;padding:8px}
+aside{padding:26px;border-left:1px solid var(--line)}
+h2{font-size:20px;font-weight:640;letter-spacing:-.03em;margin:0 0 14px}
+.row{display:grid;grid-template-columns:1fr 26% 30%;width:100%;align-items:center;text-align:right;padding:12px 14px;font:14px var(--mono);border-radius:7px;box-shadow:inset 0 0 0 1px #e0e7e2;margin-bottom:6px}
+.row span:first-child{text-align:left;font:550 14px system-ui}
+button.row span:first-child:before{content:"";display:inline-block;width:11px;height:11px;border:1px solid #9baeaa;border-radius:50%;vertical-align:-1px;margin-right:10px}
+.row[aria-pressed=true]{background:#e4f3ec;color:#005447;box-shadow:inset 0 0 0 1.5px var(--teal)}
+.row[aria-pressed=true] span:first-child:before{border-color:var(--teal);background:var(--teal);box-shadow:inset 0 0 0 2px #e4f3ec}
+.legend,.legend span:first-child{font:11px var(--mono);text-transform:uppercase;letter-spacing:.06em;box-shadow:none;color:var(--muted);padding-block:2px}
+dl{border-top:1px solid var(--line);padding-top:16px;margin:21px 0;display:grid;grid-template-columns:auto 1fr;gap:10px;font-size:14px;color:var(--muted)}
+dd{margin:0;text-align:right;font:14px/1.5 var(--mono);color:var(--ink)}
+.downloads{gap:10px}
+.downloads a{flex:1;text-decoration:none;text-align:center;background:var(--teal);border-radius:7px;color:white;padding:12px 5px;font-size:14px}
+.downloads a:hover{background:#00453c}
+.downloads a:before{content:"↓";padding-right:8px}
+.note{font-size:13px;margin-top:15px}
+section.guide{margin:38px 0}
+ol{padding:0;display:grid;gap:28px;grid-template-columns:repeat(3,1fr);list-style:none;counter-reset:step}
+li{counter-increment:step;color:var(--muted)}
+strong{display:block;margin-bottom:6px;color:var(--ink)}
+strong:before{content:"0" counter(step);margin-right:10px;font:14px var(--mono);color:var(--teal)}
+footer{border-top:1px solid var(--line);padding:22px 0;gap:18px;font-size:13px;flex-wrap:wrap}
+footer p{margin-right:auto}
+@media(max-width:860px){
+.workbench{grid-template-columns:1fr}
+.stage{height:clamp(328px,75vw,510px)}
+aside{border:0;border-top:1px solid var(--line);padding:20px}
+.bar,.controls{left:13px;right:13px}
+.bar{top:14px;font-size:11px}
+.controls{bottom:13px}
+.group button{padding:9px 10px}
+.group.zoom button{width:34px}
+ol{grid-template-columns:1fr;gap:20px}
+.brand small{display:none}
+nav{gap:15px;height:60px;font-size:13px}
+h1{margin-top:24px}.intro{font-size:15px;margin-bottom:18px}
+}
+@media(max-width:380px){.bar small{display:none}.row{padding-inline:8px}.group button{padding-inline:7px}aside{padding:14px}.downloads a{font-size:12px}}
+</style>
+<header><nav>
+<div class="brand"><i class="mark"></i>RibCut <small>FreeCAD macro</small></div>
+<a href="#guide">Quick start</a>
+<a href="https://github.com/snopshot26/ribcut">GitHub ↗</a>
+</nav></header>
+<main>
+<h1>Insert fit trials</h1>
+<p class="intro">Test three bore sizes on a small section of the bracket before printing the whole part.</p>
+<div class="workbench">
+<div class="stage">
+<canvas tabindex="0" aria-label="3D model. Drag or use arrow keys to rotate. Use plus and minus to zoom or Home to reset."></canvas>
+<div class="bar"><span id="file"></span><small>Drag to rotate · Scroll to zoom</small></div>
+<div class="controls">
+<div class="group" id="angles">
+<button>Iso</button><button>Top</button><button>Front</button>
+</div>
+<div class="group zoom">
+<button id="minus" aria-label="Zoom out">−</button>
+<button id="plus" aria-label="Zoom in">+</button>
+<button id="reset" aria-label="Reset view" title="Reset view">↺</button>
+</div></div></div>
+<aside>
+<h2>Ribbed bracket</h2>
+<div class="row legend"><span>Model</span><span>Ø mm</span><span>Δ mm</span></div>
+<div id="variants"></div>
+<dl aria-live="polite">
+<dt>Dimensions</dt><dd id="size"></dd>
+<dt>Bore depth</dt><dd>@DEPTH@ mm</dd>
+<dt>Solid volume</dt><dd id="volume"></dd>
+<dt>Volume reduction</dt><dd id="saving"></dd>
+</dl>
+<div class="downloads">
+<a id="step">STEP</a><a id="stl">STL</a>
+</div>
+<p class="note">Changes are relative to the original bracket. Solid volume excludes slicer settings.</p>
+</aside></div>
+<section id="guide" class="guide">
+<h2>Try it in FreeCAD</h2>
+<ol>
+<li><strong>Install the macro</strong>Copy <a href="https://github.com/snopshot26/ribcut/blob/main/RibCut.FCMacro">RibCut.FCMacro</a> and <a href="https://github.com/snopshot26/ribcut/blob/main/ribcut.py">ribcut.py</a> into the same FreeCAD macro folder.</li>
+<li><strong>Cut a test section</strong>Open the source STEP. Select the inner wall of the center bore and run RibCut. Set width to 24 mm and diameter changes to −0.1, 0, +0.1 mm.</li>
+<li><strong>Check the fit</strong>Choose Coupons only. Print each trial in the planned orientation and material. Run again with the chosen trial and verify fit on the full part.</li>
+</ol>
+<a href="https://github.com/snopshot26/ribcut/blob/main/USAGE.md">Read the setup guide and geometry limits ↗</a>
+</section>
+<footer><p>Sample exported from FreeCAD @VERSION@ · Dimensions in mm · Fit untested</p>
+<a href="https://github.com/snopshot26/ribcut/tree/main/examples">Sample files ↗</a>
+<a href="https://github.com/snopshot26/ribcut/blob/main/examples/trials/manifest.json">Run manifest ↗</a></footer>
+</main>
+<script>
+'use strict';
+const parts = @PARTS@;
+const $ = id => document.getElementById(id);
+const canvas = document.querySelector('canvas'), ctx = canvas.getContext('2d');
+const views = [[.60,.53],[0,Math.PI/2],[0,0]];
+let [yaw,pitch] = views[0], zoom = 1, active, pending = 0;
+
+async function unpack(file){
+  const encoded = Uint8Array.from(atob(file.data), c => c.charCodeAt(0));
+  const stream = new Blob([encoded]).stream().pipeThrough(new DecompressionStream('deflate'));
+  const blob = await new Response(stream).blob();
+  file.url = URL.createObjectURL(blob);
+  return blob;
+}
+
+async function load(part){
+  const [, stl] = await Promise.all([unpack(part.step),unpack(part.stl)]);
+  // Preserve each original triangle and face normal for the depth buffer.
+  const view = new DataView(await stl.arrayBuffer());
+  part.mesh = new Float32Array(view.getUint32(80,true)*12);
+  for(let i=0, offset=84; i<part.mesh.length; i+=12, offset+=50){
+    for(let j=0;j<12;j++) part.mesh[i+j] = view.getFloat32(offset+4*j,true);
+  }
+}
+async function choose(part){
+  active = part;
+  zoom = 1;
+  [...$('variants').children].forEach((b,i) => b.setAttribute('aria-pressed',parts[i]===part));
+  $('file').textContent = part.label + ' / ' + part.stl.path.split('/').pop();
+  $('size').textContent = part.size.join(' × ') + ' mm';
+  $('volume').textContent = part.volume.toLocaleString('en-US',{maximumFractionDigits:1}) + ' mm³';
+  $('saving').textContent = (100-100*part.volume/parts[0].volume).toFixed(1) + '%';
+  function links(){
+    for(const ext of ['stl','step']){
+      const file = part[ext];
+      $(ext).href = file.url || 'https://raw.githubusercontent.com/snopshot26/ribcut/main/examples/'+file.path;
+      $(ext).download = file.path.split('/').pop();
+      $(ext).textContent = 'Download ' + ext.toUpperCase();
+    }
+  }
+  links();
+  try{
+    await (part.loaded ??= load(part));
+    if(part!==active) return;
+    links();
+    draw();
+  }catch(error){
+    if(part===active) $('file').textContent='Preview unavailable. Use the sample links.';
+  }
+}
+for(const part of parts){
+  const b=document.createElement('button');
+  b.className='row';
+  const change=part.delta==null?'—':(part.delta>0?'+':'')+part.delta.toFixed(2);
+  for(const value of [part.label,part.diameter.toFixed(2),change]){
+    const span=document.createElement('span');
+    span.textContent=value;
+    b.append(span);
+  }
+  b.onclick=()=>choose(part);
+  $('variants').append(b);
+}
+
+// Orthographic projection. Render only on input and temporarily lower
+// resolution while dragging so the viewer also works without a GPU.
+let drag;
+function draw(){
+  if(!pending) pending=requestAnimationFrame(render);
+}
+function render(){
+  pending=0;
+  if(!active?.mesh) return;
+  const ratio=drag?1:Math.min(2,1600/canvas.clientWidth);
+  const w=canvas.width=Math.round(canvas.clientWidth*ratio);
+  const h=canvas.height=Math.round(canvas.clientHeight*ratio);
+  if(!w || !h) return;
+  const image=ctx.createImageData(w,h), rgba=image.data;
+  const depth=new Float32Array(w*h).fill(-Infinity);
+  const [sx,sy,sz]=active.size;
+  const c=Math.cos(yaw), s=Math.sin(yaw), a=Math.cos(pitch), t=Math.sin(pitch);
+  // Center on projected limits, including the low outer edges of the plate.
+  let top=Infinity,bottom=-Infinity;
+  const mesh=active.mesh;
+  for(let i=0;i<mesh.length;i+=12){
+    for(let j=i+3;j<i+12;j+=3){
+      const v=(mesh[j]*s-mesh[j+1]*c)*t-(mesh[j+2]-sz/2)*a;
+      top=Math.min(top,v);
+      bottom=Math.max(bottom,v);
+    }
+  }
+  const scale=zoom*Math.min(.85*w/Math.hypot(sx,sy),(h-138*ratio)/(bottom-top));
+  const x=new Float64Array(3),y=new Float64Array(3),z=new Float64Array(3);
+  const cy=h*.50-(top+bottom)*.5*scale;
+  for(let i=0;i<mesh.length;i+=12){
+    const nx=mesh[i],ny=mesh[i+1],nz=mesh[i+2];
+    const forward=s*nx-c*ny;
+    const facing=forward*a+t*nz;
+    if(facing<=0) continue;
+    const light=.48+.4*(nz*a-t*forward)-.34*(c*nx+s*ny)+.12*facing;
+    for(let j=0;j<3;j++){
+      const k=i+3+j*3;
+      const u=mesh[k],v=mesh[k+1],height=mesh[k+2]-sz/2;
+      const f=u*s-v*c;
+      x[j]=w/2+scale*(u*c+v*s);
+      y[j]=cy+scale*(f*t-height*a);
+      z[j]=f*a+height*t;
+    }
+    // Solve the plane equation once per triangle, then fill horizontal spans.
+    const dx=x[1]-x[0], dy=y[1]-y[0], ex=x[2]-x[0], ey=y[2]-y[0];
+    const area=dx*ey-dy*ex;
+    if(Math.abs(area)<1e-8) continue;
+    const dzx=((z[1]-z[0])*ey-(z[2]-z[0])*dy)/area;
+    const dzy=((z[2]-z[0])*dx-(z[1]-z[0])*ex)/area;
+    const end=Math.min(h,Math.max(...y));
+    for(let row=Math.max(0,Math.ceil(Math.min(...y)));row<end;row++){
+      let lo=Infinity,hi=-Infinity;
+      for(let j=0;j<3;j++){
+        const k=(j+1)%3;
+        if((row<y[j])===(row<y[k])) continue;
+        const edge=x[j]+(x[k]-x[j])*(row-y[j])/(y[k]-y[j]);
+        lo=Math.min(lo,edge);
+        hi=Math.max(hi,edge);
+      }
+      for(let col=Math.max(0,Math.ceil(lo));col<Math.min(w,hi);col++){
+        const idx=row*w+col;
+        const d=z[0]+(col-x[0])*dzx+(row-y[0])*dzy;
+        if(depth[idx]>=d) continue;
+        depth[idx]=d;
+        // Light falloff near the plate, rib, and blind hole.
+        const u=(col-w/2)/scale, v=(row-cy)/scale;
+        const f=v*t+d*a, height=sz/2-v*a+d*t;
+        const X=u*c+f*s,Y=u*s-f*c, r2=X*X+Y*Y;
+        let tone=light+.06*(height/15-.5);
+        if(r2<5 && height<14.999){
+          tone=light*.48-.12-(15-height)*.05;
+        }else if(nz>.99 && Math.abs(height-3)<.001){
+          const clearance=Math.min(Math.sqrt(r2)-4.5, Math.max(-X,X-15,Math.abs(Y)-1.3),19-Y);
+          tone-=.39/(1+Math.max(0,clearance));
+        }else if(Math.abs(nz)<.01 && height>3){
+          tone-=.18/(height-2);
+        }
+        const p=idx*4;
+        rgba[p]=13+85*tone*tone*Math.sign(tone);
+        rgba[p+1]=67+118*tone;
+        rgba[p+2]=69+111*tone;
+        rgba[p+3]=255;
+      }
+    }
+  }
+  ctx.putImageData(image,0,0);
+  if(pitch>.17 && zoom<1.35){
+    const r=scale*active.diameter/2;
+    const y0=cy-scale*a*sz/2;
+    const end=Math.min(w/2+Math.max(r+30*ratio,w*.17),w-92*ratio);
+    if(y0>64*ratio && end>w/2+r){
+      ctx.lineWidth=1.7*ratio;
+      ctx.strokeStyle='#ed6a28';
+      ctx.beginPath();
+      ctx.ellipse(w/2,y0,r,r*t,0,0,Math.PI*2);
+      ctx.moveTo(w/2+r*.707,y0-r*t*.707);
+      const ly=Math.max(54*ratio,y0-r*t-28*ratio);
+      ctx.lineTo(end-10*ratio,ly);
+      ctx.lineTo(end,ly);
+      ctx.stroke();
+      ctx.font='bold '+13*ratio+'px monospace';
+      ctx.fillStyle='#853608';
+      ctx.fillText('Ø'+active.diameter.toFixed(2)+' mm',end+5*ratio,ly+4*ratio);
+    }
+  }
+}
+
+function orient(horizontal,vertical,reset=false){
+  yaw=horizontal;
+  pitch=Math.max(-Math.PI/2,Math.min(Math.PI/2,vertical));
+  if(reset) zoom=1;
+  [...$('angles').children].forEach((b,i)=>{
+    b.setAttribute('aria-pressed',yaw===views[i][0] && pitch===views[i][1]);
+  });
+  draw();
+}
+function magnify(factor){
+  zoom=Math.max(.5,Math.min(4,zoom*factor));
+  draw();
+}
+[...$('angles').children].forEach((b,i)=>b.onclick=()=>orient(...views[i],true));
+$('reset').onclick=()=>orient(...views[0],true);
+$('plus').onclick=()=>magnify(1.2);
+$('minus').onclick=()=>magnify(1/1.2);
+canvas.onpointerdown=e=>{
+  if(!e.isPrimary) return;
+  canvas.setPointerCapture(e.pointerId);
+  drag=e;
+};
+canvas.onpointermove=e=>{
+  if(drag?.pointerId!==e.pointerId) return;
+  orient(yaw-(e.clientX-drag.clientX)*.009,pitch+(e.clientY-drag.clientY)*.009);
+  drag=e;
+};
+canvas.onlostpointercapture=()=>{drag=null;draw()};
+canvas.addEventListener('wheel',e=>{
+  e.preventDefault();
+  magnify(Math.exp(-Math.sign(e.deltaY)*.1));
+},{passive:false});
+canvas.onkeydown=e=>{
+  switch(e.key){
+    case 'ArrowLeft': orient(yaw+.15,pitch); break;
+    case 'ArrowRight': orient(yaw-.15,pitch); break;
+    case 'ArrowUp': orient(yaw,pitch-.15); break;
+    case 'ArrowDown': orient(yaw,pitch+.15); break;
+    case '+': case '=': $('plus').click(); break;
+    case '-': $('minus').click(); break;
+    case 'Home': $('reset').click(); break;
+    default:return;
+  }
+  e.preventDefault();
+};
+new ResizeObserver(draw).observe(canvas);
+orient(...views[0]);
+choose(parts.find(p=>p.delta===0)||parts[0]);
+</script>
+</html>
