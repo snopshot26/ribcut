@@ -35,6 +35,18 @@ The command checks the numbered meshes against the manifest and rejects a grid t
 
 **Round-trip check.** PrusaSlicer 2.9.6 imported three independent objects. Exporting the plate to STL with its placement preserved gave three closed parts, 10,254 triangles and an 82 × 24 × 15 mm bounding box. [Reproduce this check](tools/check_slicer.py) with `python3 tools/check_slicer.py` and PrusaSlicer on PATH.
 
+## Apply a tested bore without retyping dimensions
+
+For a trial set generated from a STEP file by the CLI, keep the original file and the complete trial folder. After testing the labelled pieces, select the ID. Here is a dry run with the included example and an interpreter with FreeCAD bindings.
+
+```sh
+python3 ribcut.py apply examples/bracket.step examples/trials chosen --trial 3
+```
+
+Open `chosen/full-03.step` and inspect the Ø4.3 mm bore in the full bracket. The corresponding STL and a record of the selection are in the same folder. RibCut checks the source and selected files, finds the bore by geometry and rebuilds the coupon before changing a copy of the full part. The recorded face number alone cannot identify a hole.
+
+Use the same FreeCAD build as the trial run. Different triangulation can prevent verification. This workflow requires the CLI source hash. For an in-memory macro run, use the desktop procedure below. [Replay checks and limits](USAGE.md#apply-a-printed-trial)
+
 ## Use your own part
 
 1. Put [RibCut.FCMacro](RibCut.FCMacro) and [ribcut.py](ribcut.py) in the same FreeCAD macro directory. Open a standalone STEP solid.

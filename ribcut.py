@@ -55,6 +55,21 @@ def load_step(path):
     return valid(Part.read(str(path.resolve())))
 
 
+def read_step_snapshot(path):
+    """Import the same bytes we hash, even if a CAD editor replaces the source."""
+    path = Path(path)
+    if path.suffix.lower() not in (".step", ".stp") or not path.is_file():
+        raise ValueError("Choose a STEP file")
+    return path.read_bytes()
+
+
+def import_step_snapshot(raw):
+    with TemporaryDirectory() as tmp:
+        snapshot = Path(tmp) / "input.step"
+        snapshot.write_bytes(raw)
+        return load_step(snapshot)
+
+
 def bore(face):
     surface = face.Surface
     if not isinstance(surface, Part.Cylinder):
@@ -199,7 +214,7 @@ def resize(shape, start, axis, length, radius, new, point=None):
         expected += pi/3 * (radius**2 * point.height(radius) - new**2 * point.height(new))
     result = valid(shape2.cut(cutter).removeSplitter())
     if not isclose(result.Volume - shape.Volume, expected, rel_tol=1e-6, abs_tol=1e-6):
-        raise ValueError("Unexpected volume change after resizing")
+        raise ValueError("Unexpected volume change after resizing. Check nearby features and try a wider crop")
     return result
 
 
@@ -363,11 +378,12 @@ def write_plate(source, output, trials, bed, gap):
                 footprint_mm=span, objects=positions)
 
 
+def number(value):
+    return type(value) in (int, float) and isfinite(value)
+
+
 def check_labels(manifest):
     """Check each printed label against the recorded adjustment, in input order."""
-    def number(value):
-        return type(value) in (int, float) and isfinite(value)
-
     if not isinstance(manifest, dict) or type(manifest.get("schema")) is not int or manifest["schema"] != 1:
         raise ValueError("Expected a RibCut trial manifest")
     nominal = manifest.get("diameter_mm")
@@ -424,13 +440,8 @@ def export(shape, folder, name):
                 step_sha256=digest(step), stl_sha256=digest(stl))
 
 
-def generate(shape, face, output, width=24., deltas="-0.1,0,0.1", mode="diameter",
-             apply=None, source_hash=None, *, bed=None, gap=DEFAULT_GAP):
-    cad()
-    values = settings(deltas, mode, width)
-    if apply is not None and not 1 <= apply <= len(values):
-        raise ValueError("Choose an existing trial number for --apply")
-    shape = valid(shape)
+def prepare(shape, face, width, values):
+    """Check the stock needed for the entire trial range before either export."""
     if not 1 <= face <= len(shape.Faces):
         raise ValueError("Invalid face index")
     wall = shape.Faces[face-1]
@@ -445,14 +456,30 @@ def generate(shape, face, output, width=24., deltas="-0.1,0,0.1", mode="diameter
         raise ValueError("Bore too small or crop too narrow")
     point = enough_wall(shape, start, axis, length, radius, outer, wall)
     blank = crop(shape, start, axis, width)
+    return (start, axis, length, radius), radii, point, blank
+
+
+def point_settings(point, radius):
+    return dict(included_angle_deg=degrees(2*point.half_angle),
+                depth_mm=point.height(radius), direction=list(point.direction))
+
+
+def generate(shape, face, output, width=24., deltas="-0.1,0,0.1", mode="diameter",
+             apply=None, source_hash=None, *, bed=None, gap=DEFAULT_GAP):
+    cad()
+    values = settings(deltas, mode, width)
+    if apply is not None and not 1 <= apply <= len(values):
+        raise ValueError("Choose an existing trial number for --apply")
+    shape = valid(shape)
+    geometry, radii, point, blank = prepare(shape, face, width, values)
+    start, axis, length, radius = geometry
     data = dict(schema=1, freecad_version=".".join(App.Version()[:3]),
                 source_sha256=source_hash, source_volume_mm3=shape.Volume,
                 face=face, diameter_mm=radius*2, start_mm=list(start), axis=list(axis),
                 depth_mm=length, width_mm=width, input_mode=mode,
                 input_deltas_mm=[float(d) for d in deltas.split(",")], variants=[])
     if point:
-        data["drill_point"] = dict(included_angle_deg=degrees(2*point.half_angle),
-                                   depth_mm=point.height(radius), direction=list(point.direction))
+        data["drill_point"] = point_settings(point, radius)
     with new_run(output, data) as tmp:
         for i, (delta, new) in enumerate(zip(values, radii), 1):
             label = f"{i:02d}"
@@ -466,6 +493,105 @@ def generate(shape, face, output, width=24., deltas="-0.1,0,0.1", mode="diameter
                 data["full_part"] = dict(id=label, **export(full, tmp, "full-" + label))
         if bed is not None:
             data["plate"] = write_plate(tmp, tmp, data["variants"], bed, gap)
+    return data
+
+
+def matches(actual, expected, tol=1e-6):
+    if isinstance(expected, list):
+        return (isinstance(actual, list) and len(actual) == len(expected)
+                and all(matches(a, b, tol) for a, b in zip(actual, expected)))
+    return number(actual) and isclose(actual, expected, abs_tol=tol, rel_tol=0)
+
+
+def resolve_bore(shape, record):
+    # Face numbers may change on import, and several holes can share a diameter.
+    holes = [h for h in candidates(shape)
+             if matches(record.get("axis"), h["axis"], 1e-8)
+             and all(matches(record.get(k), h[k]) for k in ("start_mm", "depth_mm", "diameter_mm"))]
+    if len(holes) != 1:
+        raise ValueError("Expected exactly one bore matching the recorded origin, axis, depth and diameter")
+    return holes[0]
+
+
+def apply(source, trials, output, trial):
+    """Rebuild a printed CLI coupon before changing the full source solid."""
+    folder = Path(trials)
+    raw = (folder / "manifest.json").read_bytes()
+    record = json.loads(raw)
+    check_labels(record)
+    variants = record["variants"]
+    if type(trial) is not int or not 1 <= trial <= len(variants):
+        raise ValueError("Choose an existing trial number for --trial")
+    if not record.get("source_sha256"):
+        raise ValueError("Apply requires a CLI run with a source STEP hash. Macro runs cannot be applied")
+    raw_source = read_step_snapshot(source)
+    source_hash = hashlib.sha256(raw_source).hexdigest()
+    if source_hash != record["source_sha256"]:
+        raise ValueError("Source STEP hash mismatch. Use the original STEP file")
+    width, face = record.get("width_mm"), record.get("face")
+    if (not number(width) or width <= 0 or type(face) is not int or face < 1
+            or not isinstance(record.get("freecad_version"), str) or not record["freecad_version"]):
+        raise ValueError("Incomplete trial settings")
+    for index, item in enumerate(variants, 1):
+        label = f"{index:02d}"
+        if (item.get("id") != label or item.get("stl") != label + ".stl"
+                or item.get("step") != label + ".step"):
+            raise ValueError(f"Expected trial {label} and its original numbered STEP and STL files")
+    chosen = variants[trial-1]
+    label = chosen["id"]
+    trial_step = folder / chosen["step"]
+    trial_mesh_path = folder / chosen["stl"]
+    if not trial_step.is_file():
+        raise ValueError(f"Missing STEP for trial {label}")
+    raw_step = read_step_snapshot(trial_step)
+    if hashlib.sha256(raw_step).hexdigest() != chosen.get("step_sha256"):
+        raise ValueError(f"STEP hash mismatch for trial {label}")
+    if not trial_mesh_path.is_file() or digest(trial_mesh_path) != chosen.get("stl_sha256"):
+        raise ValueError(f"Missing file or STL hash mismatch for trial {label}")
+
+    shape = import_step_snapshot(raw_source)
+    del raw_source
+    if not matches(record.get("source_volume_mm3"), shape.Volume):
+        raise ValueError("Source volume does not match the trial run")
+    hole = resolve_bore(shape, record)
+    mode, changes = record["input_mode"], record["input_deltas_mm"]
+    values = settings(",".join(map(str, changes)), mode, width)
+    geometry, radii, point, blank = prepare(shape, hole["face"], width, values)
+    new = radii[trial-1]
+    data = dict(schema=1, freecad_version=".".join(App.Version()[:3]),
+                source_sha256=source_hash, source_volume_mm3=shape.Volume,
+                trials_manifest_sha256=hashlib.sha256(raw).hexdigest(), recorded_face=face,
+                width_mm=width, input_mode=mode, input_deltas_mm=changes, **hole)
+    selected = {k: chosen[k] for k in ("id", "step", "stl", "step_sha256", "stl_sha256",
+                                        "delta_mm", "diameter_mm")}
+    if point:
+        expected = point_settings(point, geometry[3])
+        tip = record.get("drill_point")
+        if (not isinstance(tip, dict) or any(not matches(tip.get(k), v) for k, v in expected.items())
+                or any(not matches(item.get("point_depth_mm"), point.height(r))
+                       for item, r in zip(variants, radii))):
+            raise ValueError("Drill point settings do not match the source")
+        data["drill_point"] = expected
+        selected["point_depth_mm"] = point.height(new)
+    elif "drill_point" in record or any("point_depth_mm" in item for item in variants):
+        raise ValueError("Unexpected drill point settings")
+
+    coupon = resize(blank, *geometry, new, point)
+    saved = import_step_snapshot(raw_step)
+    # Equal volume alone cannot identify a coupon from one of several similar holes.
+    if (not matches(chosen.get("volume_mm3"), coupon.Volume)
+            or not matches(saved.Volume, coupon.Volume)
+            or not matches(saved.common(coupon).Volume, coupon.Volume)):
+        raise ValueError(f"Trial {label} STEP geometry does not match the reconstructed coupon")
+    selected["volume_mm3"] = coupon.Volume
+    data["selected_trial"] = selected
+    with new_run(output, data) as tmp:
+        with TemporaryDirectory(dir=tmp) as scratch:
+            rebuilt = export(coupon, Path(scratch), label)
+            if rebuilt["stl_sha256"] != chosen["stl_sha256"]:
+                raise ValueError(f"Trial {label} STL differs from the reconstructed coupon")
+        full = resize(shape, *geometry, new, point)
+        data["full_part"] = dict(id=label, **export(full, tmp, "full-" + label))
     return data
 
 
@@ -503,6 +629,11 @@ def main():
     gen.add_argument("--deltas", default="-0.1,0,0.1")
     gen.add_argument("--apply", type=int)
     gen.add_argument("--plate", action="store_true", help="include a 3MF plate of the trial coupons")
+    replay = sub.add_parser("apply", help="apply a printed CLI trial to its original STEP")
+    replay.add_argument("step", help="original source STEP")
+    replay.add_argument("trials", help="original CLI trial folder")
+    replay.add_argument("output", help="new folder for the adjusted full part")
+    replay.add_argument("--trial", type=int, required=True, help="one-based printed trial number")
     pack = sub.add_parser("plate", help="pack an existing trial run without FreeCAD")
     pack.add_argument("trials", help="folder with manifest.json and original numbered STLs")
     pack.add_argument("output", help="new folder for plate.3mf and manifest.json")
@@ -515,14 +646,17 @@ def main():
         result = sample(args.folder)
     elif args.command == "inspect":
         result = list(candidates(load_step(args.step)))
+    elif args.command == "apply":
+        result = apply(args.step, args.trials, args.output, args.trial)
     elif args.command == "plate":
         result = plate(args.trials, args.output, args.bed or DEFAULT_BED,
                        DEFAULT_GAP if args.gap is None else args.gap)
     else:
         if not args.plate and (args.bed is not None or args.gap is not None):
             parser.error("include --plate to use --bed or --gap with generate")
-        result = generate(load_step(args.step), args.face, args.output, args.width,
-                          args.deltas, args.mode, args.apply, digest(args.step),
+        raw_source = read_step_snapshot(args.step)
+        result = generate(import_step_snapshot(raw_source), args.face, args.output, args.width,
+                          args.deltas, args.mode, args.apply, hashlib.sha256(raw_source).hexdigest(),
                           bed=(args.bed or DEFAULT_BED) if args.plate else None,
                           gap=DEFAULT_GAP if args.gap is None else args.gap)
     print(json.dumps(result, indent=2))

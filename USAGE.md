@@ -31,6 +31,22 @@ Inspect lists cylindrical walls with one-based face numbers, axis, starting poin
 
 Both commands make the same three diameters. Trial 01 is Ø4.1 mm, 02 is Ø4.2 mm and 03 is Ø4.3 mm. The second command also creates `full-03.step` and `full-03.stl` as an example selection. No physical fit result is implied. Use a fresh output directory for each run. The tests skip CAD cases when FreeCAD is missing.
 
+## Apply a printed trial
+
+Keep the original STEP and the CLI trial folder together. After testing the coupons, use the number on your chosen specimen. For example, if trial **03** fits, run this from the RibCut directory with FreeCAD available.
+
+```sh
+/usr/bin/python3 ribcut.py apply examples/bracket.step examples/trials demo/adjusted --trial 3
+```
+
+The new folder contains `full-03.step`, `full-03.stl` and `manifest.json`. Open the full STEP to check the Ø4.3 mm center bore and all four Ø5 mm mounting holes. The manifest links the full part to the source and original trial manifest by SHA-256. It records the original and resolved face numbers, selected trial files, hashes, diameter and signed diameter change. The source and trial files stay untouched. An existing output folder stops the command.
+
+Use the original `generate` folder, even if you printed from a separate `plate` folder. RibCut checks the source and selected STEP and STL hashes, then finds one matching bore by start point, directed axis, diameter and depth. It checks stock for the recorded trial range, reconstructs the chosen crop and compares it with the saved STEP solid and STL. Keep the same FreeCAD build when possible. A change in tessellation can make the reconstructed STL differ byte for byte and stop export.
+
+If your build cannot reproduce the bundled example, run `inspect` on `examples/bracket.step`, generate a fresh trial folder using the reported center face and use that folder for the dry run.
+
+If a check fails, restore the original files or generate and test a fresh set. Editing a hash or re-exporting the source breaks the link to the printed trial. Macro runs lack a source STEP hash. For those runs, repeat the macro with identical settings as described above.
+
 ## Print a trial plate
 
 From the repository root, package the sample trials with standard Python. This command reads the run’s `manifest.json` and numbered binary STLs. It leaves the original folder untouched. You can repeat it with another bed size and a fresh output folder without running FreeCAD.

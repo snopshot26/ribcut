@@ -158,6 +158,25 @@ class Geometry(unittest.TestCase):
                 self.assertAlmostEqual(part.Volume, expected, places=5)
                 self.assertTrue(Mesh.Mesh(str(target / trial["stl"])).isSolid())
 
+    def test_apply_drill_point(self):
+        source = self.root / "point.step"
+        self.drilled(90).exportStep(str(source))
+        part = rc.load_step(source)
+        hole, = rc.candidates(part)
+        run, out = self.root / "point-trials", self.root / "point-full"
+        record = rc.generate(part, hole["face"], run, width=4.2, deltas=".1",
+                             source_hash=rc.digest(source))
+        data = rc.apply(source, run, out, 1)
+        self.assertAlmostEqual(data["selected_trial"]["point_depth_mm"], 1.55)
+        full = rc.load_step(out / "full-01.step")
+        cone, = [f.Surface for f in full.Faces if isinstance(f.Surface, rc.Part.Cone)]
+        self.assertAlmostEqual(cone.Apex.z, 8.55)
+        record["drill_point"]["included_angle_deg"] = 118
+        (run / "manifest.json").write_text(json.dumps(record))
+        with self.assertRaisesRegex(ValueError, "Drill point"):
+            rc.apply(source, run, self.root / "bad-point", 1)
+        self.assertFalse((self.root / "bad-point").exists())
+
     def test_reject_unsupported_points(self):
         v = rc.App.Vector
         # The nominal tip fits in 1.62 mm of stock, the largest requested tip does not.
