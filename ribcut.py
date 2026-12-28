@@ -786,6 +786,10 @@ def main():
     sub.add_parser("sample").add_argument("folder")
     sub.add_parser("inspect").add_argument("step")
     sub.add_parser("inserts", help="list heat-set insert profiles and dimensions in mm")
+    compare = sub.add_parser("fit", help="compare coupon and full-part verdicts without FreeCAD")
+    compare.add_argument("trials", help="original trial folder containing manifest.json")
+    compare.add_argument("log", help="completed fit-log.csv")
+    compare.add_argument("--json", action="store_true", help="emit a machine-readable report")
     gen = sub.add_parser("generate")
     gen.add_argument("step")
     gen.add_argument("output")
@@ -813,6 +817,18 @@ def main():
                              help="usable plate width and depth in mm (default 220 220)")
         command.add_argument("--gap", type=float, help="minimum trial separation in mm (default 5)")
     args = parser.parse_args()
+    if args.command == "fit":
+        import fit
+        try:
+            report = fit.evaluate(args.trials, args.log)
+        except (ValueError, OSError) as exc:
+            compare.error(str(exc))
+        output = json.dumps(report, indent=2, allow_nan=False) if args.json else fit.render(report)
+        try:
+            print(output)
+        except UnicodeEncodeError:
+            print(output.encode("ascii", errors="backslashreplace").decode("ascii"))
+        sys.exit(report["exit_code"])
     if args.command == "sample":
         result = sample(args.folder)
     elif args.command == "inserts":

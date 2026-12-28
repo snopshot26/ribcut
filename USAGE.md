@@ -90,6 +90,26 @@ If your build cannot reproduce the bundled example, run `inspect` on `examples/b
 
 If a check fails, restore the original files or generate and test a fresh set. Editing a hash or re-exporting the source breaks the link to the printed trial. Use the same FreeCAD build for desktop replay as well.
 
+## Compare coupon and full-part fit
+
+Use standard Python with `ribcut.py` and `fit.py` together. Copy
+[fit-log.csv](fit-log.csv), enter one row per specimen using the
+[field protocol](FIELD-TEST.md#fill-in-the-log), then supply the original trial
+folder and your completed CSV. Use `--json` for the raw pairs and counts by
+series and trial.
+
+```sh
+python3 ribcut.py fit demo/trials my-fit-log.csv
+python3 ribcut.py fit demo/trials my-fit-log.csv --json
+```
+
+A coupon pass paired with a full-part failure returns **1**. Invalid input
+returns **2**. Incomplete evidence or a false reject alone returns **3**.
+Agreement across every trial and at least three builds per series returns
+**0**, including when every specimen failed. See the
+[worked example and decision rules](FIELD-TEST.md#interpret-the-comparison)
+before interpreting the result.
+
 ## Print a trial plate
 
 From the repository root, package the sample trials with standard Python. This command reads the run’s `manifest.json` and numbered binary STLs. It leaves the original folder untouched. You can repeat it with another bed size and a fresh output folder without running FreeCAD.

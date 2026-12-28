@@ -1,0 +1,19 @@
+series,build,code,kind,trial,nominal_mm,bed_position,measured_bore_mm,measured_wall_mm,depth_mm,resolution_mm,seat_offset_mm,tilt_deg,crack,verdict,notes
+synthetic,1,X11c,coupon,01,4.1,center,4.05,2.1,13,0.01,0.4,0.5,yes,fail,synthetic example
+synthetic,1,X11p,part,01,4.1,center,4.05,2.1,13,0.01,0.4,0.5,yes,fail,synthetic example
+synthetic,1,X12c,coupon,02,4.2,center,4.15,2.1,13,0.01,0.01,0.5,no,pass,synthetic example
+synthetic,1,X12p,part,02,4.2,center,4.15,2.1,13,0.01,0.01,0.5,no,pass,synthetic example
+synthetic,1,X13c,coupon,03,4.3,center,4.25,2.1,13,0.01,0.01,0.5,no,pass,synthetic example
+synthetic,1,X13p,part,03,4.3,center,4.25,2.1,13,0.01,0.01,0.5,no,pass,synthetic example
+synthetic,2,X21c,coupon,01,4.1,center,4.05,2.1,13,0.01,0.4,0.5,yes,fail,synthetic example
+synthetic,2,X21p,part,01,4.1,center,4.05,2.1,13,0.01,0.4,0.5,yes,fail,synthetic example
+synthetic,2,X22c,coupon,02,4.2,center,4.15,2.1,13,0.01,0.01,0.5,no,pass,synthetic example
+synthetic,2,X22p,part,02,4.2,center,4.15,2.1,13,0.01,0.01,0.5,no,pass,synthetic example
+synthetic,2,X23c,coupon,03,4.3,center,4.25,2.1,13,0.01,0.01,0.5,no,pass,synthetic example
+synthetic,2,X23p,part,03,4.3,center,4.25,2.1,13,0.01,0.4,0.5,yes,fail,synthetic example
+synthetic,3,X31c,coupon,01,4.1,center,4.05,2.1,13,0.01,0.4,0.5,yes,fail,synthetic example
+synthetic,3,X31p,part,01,4.1,center,4.05,2.1,13,0.01,0.4,0.5,yes,fail,synthetic example
+synthetic,3,X32c,coupon,02,4.2,center,4.15,2.1,13,0.01,0.01,0.5,no,pass,synthetic example
+synthetic,3,X32p,part,02,4.2,center,4.15,2.1,13,0.01,0.01,0.5,no,pass,synthetic example
+synthetic,3,X33c,coupon,03,4.3,center,4.25,2.1,13,0.01,0.01,0.5,no,pass,synthetic example
+synthetic,3,X33p,part,03,4.3,center,4.25,2.1,13,0.01,0.01,0.5,no,pass,synthetic example

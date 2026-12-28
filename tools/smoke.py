@@ -21,3 +21,11 @@ with tempfile.TemporaryDirectory() as tmp:
     assert len(manifest["plate"]["objects"]) == 3
     with zipfile.ZipFile(root / "out/plate.3mf") as plate:
         assert plate.testzip() is None
+    result = subprocess.run(
+        [*cli, "fit", "examples/trials", "examples/fit-synthetic.csv", "--json"],
+        cwd=root,
+        stdout=subprocess.PIPE,
+    )
+    assert result.returncode == 1
+    counts = json.loads(result.stdout)["totals"]
+    assert counts["comparable"] == 9 and counts["false_accepts"] == 1

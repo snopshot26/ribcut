@@ -53,6 +53,8 @@ def build(dest, tmp):
         for p in (
             "RibCut.FCMacro",
             "ribcut.py",
+            "fit.py",
+            "examples/fit-synthetic.csv",
             "USAGE.md",
             "FIELD-TEST.md",
             "fit-log.csv",

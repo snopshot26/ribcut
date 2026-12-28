@@ -17,6 +17,16 @@ python3 ribcut.py generate examples/bracket.step m3 --face 15 --insert cnc-m3x5.
 
 This M3 trial plate tests **3.9, 4.0 and 4.1 mm**. The middle trial uses the published pilot diameter. The existing bracket demo below uses the original CAD diameter as its center. If a 4.00 mm hole prints at 3.92 mm on your machine, try `--compensation 0.08` with that same process. [Check minimum wall thickness and depth](USAGE.md#size-a-heat-set-insert) before printing. With an insert profile the CLI checks straight depth, machining stock and a continuous ring of material in both the coupon and the full model. The default M3 profile requires material out to a 3.9 mm radius along the straight bore. Verify printed dimensions and fit using the [paired trial protocol](FIELD-TEST.md).
 
+## Did the coupon predict the full part?
+
+A coupon that fits while the full part fails is a **false accept**. Run the following comparison without FreeCAD. The [synthetic log](examples/fit-synthetic.csv) contains nine matched pairs and one deliberate false accept. Expect exit 1.
+
+```sh
+python3 ribcut.py fit examples/trials examples/fit-synthetic.csv
+```
+
+For your own trial, start with [fit-log.csv](fit-log.csv) and follow the [measurement protocol](FIELD-TEST.md). Match each build and diameter to its own full part. The report separates false accepts from false rejects and identifies missing observations. No physical print results are included.
+
 ## Start with the bracket
 
 A generic diameter gauge gives the same wall around every hole. This bracket has a reinforcing rib on just one side. I wanted to test that geometry before printing the rest of the part.
