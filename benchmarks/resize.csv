@@ -1,0 +1,229 @@
+file,candidates,face,diameter_mm,status,width_mm,reason
+000.step,1,11,8.0,ok,24.0,requested
+001.step,,,,import,,[invalid_solid] Expected one valid connected solid. Widths tried (mm): none. Check the solid count and run Check geometry in FreeCAD.
+002.step,1,84,4.0,ok,24.0,requested
+003.step,1,1,12.0,generate,,[unsupported_end] Face1 Expected a complete coaxial drill point (90 to 150 degrees). Widths tried (mm): none. Check for a chamfer or a truncated cone at the rim.
+004.step,1,1,17.0,generate,,[unsupported_end] Face1 Expected a complete coaxial drill point (90 to 150 degrees). Widths tried (mm): none. Check for a chamfer or a truncated cone at the rim.
+005.step,3,3,8.0,generate,,[step] Face3 Stepped or counterbored hole. Widths tried (mm): none. Section the bore and check for a second diameter at either rim.
+006.step,3,11,16.4,generate,,[insufficient_wall] Face11 Interrupted wall or less than 0.4 mm radial stock remaining. Widths tried (mm): none. Check for uninterrupted material out to radius 8.65 mm along the full bore.
+007.step,3,11,18.4,generate,,[insufficient_wall] Face11 Interrupted wall or less than 0.4 mm radial stock remaining. Widths tried (mm): none. Check for uninterrupted material out to radius 9.65 mm along the full bore.
+008.step,,,,import,,FreeCAD exception thrown (Error in reading STEP)
+009.step,3,11,12.4,generate,,[insufficient_wall] Face11 Interrupted wall or less than 0.4 mm radial stock remaining. Widths tried (mm): none. Check for uninterrupted material out to radius 6.65 mm along the full bore.
+010.step,11,1,16.4,generate,,[insufficient_wall] Face1 Interrupted wall or less than 0.4 mm radial stock remaining. Widths tried (mm): none. Check for uninterrupted material out to radius 8.65 mm along the full bore.
+011.step,8,26,6.0,generate,,[step] Face26 Stepped or counterbored hole. Widths tried (mm): none. Section the bore and check for a second diameter at either rim.
+012.step,4,21,3.0,ok,24.0,requested
+013.step,4,21,3.0,ok,24.0,requested
+014.step,10,26,5.88,generate,,[insufficient_wall] Face26 Interrupted wall or less than 0.4 mm radial stock remaining. Widths tried (mm): none. Check for uninterrupted material out to radius 3.39 mm along the full bore.
+015.step,2,27,0.8,ok,24.0,requested
+016.step,10,37,2.66,generate,,[insufficient_wall] Face37 Interrupted wall or less than 0.4 mm radial stock remaining. Widths tried (mm): none. Check for uninterrupted material out to radius 1.78 mm along the full bore.
+017.step,14,26,4.2,generate,,[step] Face26 Stepped or counterbored hole. Widths tried (mm): none. Section the bore and check for a second diameter at either rim.
+018.step,4,21,2.0,ok,24.0,requested
+019.step,4,21,2.0,ok,24.0,requested
+020.step,10,22,6.0,generate,,[step] Face22 Stepped or counterbored hole. Widths tried (mm): none. Section the bore and check for a second diameter at either rim.
+021.step,4,21,3.0,ok,21.0,disconnected
+022.step,4,21,3.0,ok,21.0,disconnected
+023.step,20,6,3.6,generate,,[step] Face6 Stepped or counterbored hole. Widths tried (mm): none. Section the bore and check for a second diameter at either rim.
+024.step,1,4,10.0,generate,,[unsupported_end] Face4 Expected a complete coaxial drill point (90 to 150 degrees). Widths tried (mm): none. Check for a chamfer or a truncated cone at the rim.
+025.step,1,9,3.0,generate,,[unsupported_end] Face9 Expected a complete coaxial drill point (90 to 150 degrees). Widths tried (mm): none. Check for a chamfer or a truncated cone at the rim.
+026.step,1,4,4.0,generate,,[unsupported_end] Face4 Expected a complete coaxial drill point (90 to 150 degrees). Widths tried (mm): none. Check for a chamfer or a truncated cone at the rim.
+027.step,1,9,5.0,generate,,[unsupported_end] Face9 Expected a complete coaxial drill point (90 to 150 degrees). Widths tried (mm): none. Check for a chamfer or a truncated cone at the rim.
+028.step,1,9,6.0,generate,,[unsupported_end] Face9 Expected a complete coaxial drill point (90 to 150 degrees). Widths tried (mm): none. Check for a chamfer or a truncated cone at the rim.
+029.step,1,11,8.0,generate,,[unsupported_end] Face11 Expected a complete coaxial drill point (90 to 150 degrees). Widths tried (mm): none. Check for a chamfer or a truncated cone at the rim.
+030.step,0,,,no wall,,
+031.step,,,,import,,[invalid_solid] Expected one valid connected solid. Widths tried (mm): none. Check the solid count and run Check geometry in FreeCAD.
+032.step,1,9,6.35,generate,,[unsupported_end] Face9 Expected a complete coaxial drill point (90 to 150 degrees). Widths tried (mm): none. Check for a chamfer or a truncated cone at the rim.
+033.step,2,13,1.5,ok,24.0,requested
+034.step,2,15,1.7,ok,3.0,disconnected
+035.step,2,15,1.7,ok,3.0,disconnected
+036.step,2,16,1.7,ok,3.0,disconnected
+037.step,2,11,2.0,ok,3.0,disconnected
+038.step,2,11,2.0,ok,3.0,disconnected
+039.step,2,12,2.0,ok,3.0,disconnected
+040.step,2,15,2.0,ok,6.0,disconnected
+041.step,2,16,2.0,ok,6.0,disconnected
+042.step,2,15,2.0,ok,6.0,disconnected
+043.step,2,15,2.0,ok,6.0,disconnected
+044.step,2,15,2.5,ok,6.0,disconnected
+045.step,2,15,2.5,ok,6.0,disconnected
+046.step,1,12,3.0,ok,24.0,requested
+047.step,1,12,3.0,ok,24.0,requested
+048.step,0,,,no wall,,
+049.step,0,,,no wall,,
+050.step,0,,,no wall,,
+051.step,0,,,no wall,,
+052.step,1,2,10.5,ok,24.0,requested
+053.step,1,2,3.2,ok,24.0,requested
+054.step,1,2,8.4,ok,24.0,requested
+055.step,0,,,no wall,,
+056.step,0,,,no wall,,
+057.step,0,,,no wall,,
+058.step,0,,,no wall,,
+059.step,0,,,no wall,,
+060.step,0,,,no wall,,
+061.step,0,,,no wall,,
+062.step,0,,,no wall,,
+063.step,0,,,no wall,,
+064.step,0,,,no wall,,
+065.step,0,,,no wall,,
+066.step,0,,,no wall,,
+067.step,0,,,no wall,,
+068.step,0,,,no wall,,
+069.step,0,,,no wall,,
+070.step,0,,,no wall,,
+071.step,0,,,no wall,,
+072.step,0,,,no wall,,
+073.step,0,,,no wall,,
+074.step,0,,,no wall,,
+075.step,0,,,no wall,,
+076.step,0,,,no wall,,
+077.step,0,,,no wall,,
+078.step,0,,,no wall,,
+079.step,0,,,no wall,,
+080.step,0,,,no wall,,
+081.step,1,14,10.5,ok,24.0,requested
+082.step,1,12,13.0,ok,24.0,requested
+083.step,1,12,15.0,ok,24.0,requested
+084.step,1,12,17.0,ok,24.0,requested
+085.step,1,12,19.0,ok,24.0,requested
+086.step,1,12,21.0,ok,24.0,requested
+087.step,1,12,23.0,ok,24.0,requested
+088.step,1,12,25.0,ok,25.92,expanded
+089.step,1,12,28.0,ok,28.92,expanded
+090.step,1,12,3.7,ok,24.0,requested
+091.step,1,12,31.0,ok,31.92,expanded
+092.step,1,12,34.0,ok,34.92,expanded
+093.step,1,12,37.0,ok,37.92,expanded
+094.step,1,12,40.0,ok,40.92,expanded
+095.step,1,12,3.2,ok,24.0,requested
+096.step,1,12,43.0,ok,43.92,expanded
+097.step,1,12,46.0,ok,46.92,expanded
+098.step,1,12,50.0,ok,50.92,expanded
+099.step,1,14,4.3,ok,24.0,requested
+100.step,1,12,54.0,ok,54.92,expanded
+101.step,1,14,5.3,ok,24.0,requested
+102.step,1,14,6.4,ok,24.0,requested
+103.step,1,14,7.4,ok,24.0,requested
+104.step,1,14,8.4,ok,24.0,requested
+105.step,1,2,10.5,ok,24.0,requested
+106.step,1,2,13.0,ok,24.0,requested
+107.step,1,2,15.0,ok,24.0,requested
+108.step,1,2,17.0,ok,24.0,requested
+109.step,1,2,19.0,ok,24.0,requested
+110.step,1,2,21.0,ok,24.0,requested
+111.step,1,2,25.0,ok,25.92,expanded
+112.step,1,2,28.0,ok,28.92,expanded
+113.step,1,2,31.0,ok,31.92,expanded
+114.step,1,2,3.2,ok,24.0,requested
+115.step,1,2,4.3,ok,24.0,requested
+116.step,1,2,5.3,ok,24.0,requested
+117.step,1,2,6.4,ok,24.0,requested
+118.step,1,2,8.4,ok,24.0,requested
+119.step,1,9,10.5,ok,24.0,requested
+120.step,1,9,13.0,ok,24.0,requested
+121.step,1,9,15.0,ok,24.0,requested
+122.step,1,9,17.0,ok,24.0,requested
+123.step,1,9,19.0,ok,24.0,requested
+124.step,1,9,21.0,ok,24.0,requested
+125.step,1,9,23.0,ok,24.0,requested
+126.step,1,9,25.0,ok,25.92,expanded
+127.step,1,9,28.0,ok,28.92,expanded
+128.step,1,9,31.0,ok,31.92,expanded
+129.step,1,9,34.0,ok,34.92,expanded
+130.step,,,,import,,[invalid_solid] Expected one valid connected solid. Widths tried (mm): none. Check the solid count and run Check geometry in FreeCAD.
+131.step,1,7,4.3,ok,24.0,requested
+132.step,,,,import,,[invalid_solid] Expected one valid connected solid. Widths tried (mm): none. Check the solid count and run Check geometry in FreeCAD.
+133.step,1,7,6.4,ok,24.0,requested
+134.step,1,7,8.4,ok,24.0,requested
+135.step,1,2,3.2,ok,24.0,requested
+136.step,1,2,11.0,ok,24.0,requested
+137.step,1,2,13.5,ok,24.0,requested
+138.step,1,2,15.5,ok,24.0,requested
+139.step,1,2,17.5,ok,24.0,requested
+140.step,1,2,20.0,ok,24.0,requested
+141.step,1,2,22.0,ok,24.0,requested
+142.step,1,2,24.0,ok,24.92,expanded
+143.step,1,2,26.0,ok,26.92,expanded
+144.step,1,2,30.0,ok,30.92,expanded
+145.step,1,2,33.0,ok,33.92,expanded
+146.step,1,2,36.0,ok,36.92,expanded
+147.step,1,2,39.0,ok,39.92,expanded
+148.step,1,2,42.0,ok,42.92,expanded
+149.step,1,2,45.0,ok,45.92,expanded
+150.step,1,2,48.0,ok,48.92,expanded
+151.step,1,2,52.0,ok,52.92,expanded
+152.step,1,2,5.55,ok,24.0,requested
+153.step,1,2,56.0,ok,56.92,expanded
+154.step,1,2,62.0,ok,62.92,expanded
+155.step,1,2,66.0,ok,66.92,expanded
+156.step,1,2,70.0,ok,70.92,expanded
+157.step,1,2,6.6,ok,24.0,requested
+158.step,1,2,7.6,ok,24.0,requested
+159.step,1,2,9.0,ok,24.0,requested
+160.step,1,2,1.8,ok,24.0,requested
+161.step,1,2,2.9,ok,24.0,requested
+162.step,1,2,2.4,ok,24.0,requested
+163.step,1,2,3.9,ok,24.0,requested
+164.step,1,2,3.4,ok,24.0,requested
+165.step,1,2,4.5,ok,24.0,requested
+166.step,1,2,1.3,ok,24.0,requested
+167.step,,,,import,,[invalid_solid] Expected one valid connected solid. Widths tried (mm): none. Check the solid count and run Check geometry in FreeCAD.
+168.step,1,2,10.5,ok,24.0,requested
+169.step,1,2,13.0,ok,24.0,requested
+170.step,1,2,15.0,ok,24.0,requested
+171.step,1,2,17.0,ok,24.0,requested
+172.step,1,2,19.0,ok,24.0,requested
+173.step,1,2,1.1,ok,24.0,requested
+174.step,1,2,2.7,ok,24.0,requested
+175.step,1,2,21.0,ok,24.0,requested
+176.step,1,2,25.0,ok,25.92,expanded
+177.step,,,,import,,[invalid_solid] Expected one valid connected solid. Widths tried (mm): none. Check the solid count and run Check geometry in FreeCAD.
+178.step,1,2,3.7,ok,24.0,requested
+179.step,1,2,31.0,ok,31.92,expanded
+180.step,1,2,37.0,ok,37.92,expanded
+181.step,1,2,3.2,ok,24.0,requested
+182.step,1,2,4.3,ok,24.0,requested
+183.step,1,2,5.3,ok,24.0,requested
+184.step,1,2,6.4,ok,24.0,requested
+185.step,1,2,8.4,ok,24.0,requested
+186.step,1,2,10.5,ok,24.0,requested
+187.step,1,2,13.0,ok,24.0,requested
+188.step,1,2,15.0,ok,24.0,requested
+189.step,1,2,17.0,ok,24.0,requested
+190.step,1,2,22.0,ok,24.0,requested
+191.step,1,2,2.7,ok,24.0,requested
+192.step,1,2,26.0,ok,26.92,expanded
+193.step,1,2,28.0,ok,28.92,expanded
+194.step,1,2,2.2,ok,24.0,requested
+195.step,1,2,3.7,ok,24.0,requested
+196.step,1,2,33.0,ok,33.92,expanded
+197.step,1,2,39.0,ok,39.92,expanded
+198.step,1,2,3.2,ok,24.0,requested
+199.step,1,2,4.3,ok,24.0,requested
+200.step,1,2,5.3,ok,24.0,requested
+201.step,1,2,6.4,ok,24.0,requested
+202.step,1,2,7.4,ok,24.0,requested
+203.step,1,2,8.4,ok,24.0,requested
+204.step,1,2,7.14375,ok,24.0,requested
+205.step,1,63,4.2,ok,24.0,requested
+206.step,0,,,no wall,,
+207.step,0,,,no wall,,
+208.step,,,,import,,[invalid_solid] Expected one valid connected solid. Widths tried (mm): none. Check the solid count and run Check geometry in FreeCAD.
+209.step,5,23,5.5,generate,,[unsupported_end] Face23 Expected a complete coaxial drill point (90 to 150 degrees). Widths tried (mm): none. Check for a chamfer or a truncated cone at the rim.
+210.step,5,1,5.5,generate,,[unsupported_end] Face1 Expected a complete coaxial drill point (90 to 150 degrees). Widths tried (mm): none. Check for a chamfer or a truncated cone at the rim.
+211.step,,,,import,,[invalid_solid] Expected one valid connected solid. Widths tried (mm): none. Check the solid count and run Check geometry in FreeCAD.
+212.step,,,,import,,[invalid_solid] Expected one valid connected solid. Widths tried (mm): none. Check the solid count and run Check geometry in FreeCAD.
+213.step,,,,import,,[invalid_solid] Expected one valid connected solid. Widths tried (mm): none. Check the solid count and run Check geometry in FreeCAD.
+214.step,,,,import,,[invalid_solid] Expected one valid connected solid. Widths tried (mm): none. Check the solid count and run Check geometry in FreeCAD.
+215.step,4,7,4.0,generate,,[unsupported_end] Face7 Expected a complete coaxial drill point (90 to 150 degrees). Widths tried (mm): none. Check for a chamfer or a truncated cone at the rim.
+216.step,4,7,7.0,generate,,[insufficient_wall] Face7 Interrupted wall or less than 0.4 mm radial stock remaining. Widths tried (mm): none. Check for uninterrupted material out to radius 3.95 mm along the full bore.
+217.step,0,,,no wall,,
+218.step,0,,,no wall,,
+219.step,9,7,10.2,ok,24.0,requested
+220.step,,,,import,,[invalid_shell] Unexpected shell or reversed solid. Widths tried (mm): none. Check the shell orientation and remove stray faces in CAD.
+221.step,,,,import,,[invalid_solid] Expected one valid connected solid. Widths tried (mm): none. Check the solid count and run Check geometry in FreeCAD.
+222.step,4,8,3.4,generate,,[unsupported_end] Face8 Expected a complete coaxial drill point (90 to 150 degrees). Widths tried (mm): none. Check for a chamfer or a truncated cone at the rim.
+223.step,,,,import,,[invalid_solid] Expected one valid connected solid. Widths tried (mm): none. Check the solid count and run Check geometry in FreeCAD.
+224.step,1,47,5.0,ok,24.0,requested
+225.step,,,,import,,[invalid_solid] Expected one valid connected solid. Widths tried (mm): none. Check the solid count and run Check geometry in FreeCAD.
+226.step,0,,,no wall,,
+227.step,3,12,8.0,generate,,[step] Face12 Stepped or counterbored hole. Widths tried (mm): none. Section the bore and check for a second diameter at either rim.

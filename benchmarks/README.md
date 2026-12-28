@@ -1,12 +1,14 @@
 # What happens on 228 real STEP files?
 
+**[150 of 228 series exported in the repeat](resize.md)**, up from 143 with the original adaptive crop. All seven first-face failures after preview now pass. The [new table](resize.csv) uses the same inputs and face choices. The rest of this page records the earlier experiments.
+
 RibCut cuts a square around a selected bore. A fixed 24 mm window can split a retaining ring, miss the stock around a large washer or keep the entire part. We ran the same files twice and kept every rejection.
 
 [Input files and SHA-256](parts.csv) · [Fixed width](fixed.csv) · [Adaptive width](adaptive.csv) · [Preview vs export](preview.csv) · [Paired timings](times.csv)
 
 ## Which parts produced three usable CAD files?
 
-| Outcome | [v0.7.0](https://github.com/snopshot26/ribcut/tree/v0.7.0) fixed 24 mm | Current 24 mm with auto width |
+| Outcome | [v0.7.0](https://github.com/snopshot26/ribcut/tree/v0.7.0) fixed 24 mm | [Original auto width at 24 mm](https://github.com/snopshot26/ribcut/tree/8f35d38) |
 | --- | ---: | ---: |
 | Three trials exported and reopened | **91** | **143** |
 | Rejected during generation | 85 | 33 |
@@ -16,7 +18,7 @@ RibCut cuts a square around a selected bore. A fixed 24 mm window can split a re
 
 All 91 prior successes passed. **38** additional parts needed a larger starting width. **13** needed a different width to keep a connected cut. One additional linear guide (015) passed at the original width after switching to FreeCAD's indexed mesh constructor. That change also avoids building three Python vertex references per triangle.
 
-A success requires all three STEP solids to reopen with matching volume, a cylindrical wall of the target diameter and original depth, and all three STL meshes to reopen as closed according to FreeCAD. These checks cover **429 STEP and 429 STL exports** on the current run. They do not establish that a mesh slices well, a complete part can be regenerated, or a printed insert will fit. See the [paired physical test protocol](../FIELD-TEST.md).
+A success requires all three STEP solids to reopen with matching volume, a cylindrical wall of the target diameter and original depth, and all three STL meshes to reopen as closed according to FreeCAD. These checks cover **429 STEP and 429 STL exports** on the first adaptive run. They do not establish that a mesh slices well, a complete part can be regenerated, or a printed insert will fit. See the [paired physical test protocol](../FIELD-TEST.md).
 
 ## Would a coupon save material?
 
@@ -63,11 +65,13 @@ Summed over this single pass, previews took **27.22 s**, compared with **85.30 s
 
 ### Did export itself get faster?
 
-[Fixed-width comparison](speed.py) uses every tenth successful baseline file starting at the first, ten files in total. Both versions imported each part, enumerated its candidates and exported the same three trials at 24 mm. One warm-up pair was excluded. Six measured pairs alternated execution order per part. The median total for ten parts was **14.16 s** on v0.7.0 and **13.53 s** with the new crop and mesh paths. Current code finished earlier in four of six pairs. All 180 paired STL hashes matched and trial volumes agreed. The measurement preceded the extraction of the shared preview code and optional volume cap.
+[Fixed-width comparison](speed.py) uses every tenth successful baseline file starting at the first, ten files in total. Both versions imported each part, enumerated its candidates and exported the same three trials at 24 mm. One warm-up pair was excluded. Six measured pairs alternated execution order per part. The median total for ten parts was **14.16 s** on v0.7.0 and **13.53 s** with the new crop and mesh paths. The earlier adaptive build finished earlier in four of six pairs. All 180 paired STL hashes matched and trial volumes agreed. The measurement preceded the extraction of the shared preview code and optional volume cap.
 
 The spread between runs exceeded the difference between medians. Treat the speed result as inconclusive. The coverage gain and the ability to reject oversized work before meshing are the practical reasons to use this version.
 
 ## Scope and reproduction
+
+Use the [repeat instructions](resize.md) on the current checkout. Use the historical engine above for the archived preview and export outcomes.
 
 The sample uses every `.step` or `.stp` file under [Mechanical Parts in this FreeCAD library revision](https://github.com/FreeCAD/FreeCAD-library/tree/398e28462638aa1ce4d234d187b169a271d557bf/Mechanical%20Parts) whose path includes a directory named Mountings, Pulleys, Bearings, Standoff, Nuts, T-nuts, Washers or RetainingRings. **153 of 228 are washers.** Related part sizes are correlated. This is a fastener-heavy geometry test, unsuitable for estimating success rates on printer enclosures or arbitrary STEP assemblies.
 

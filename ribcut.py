@@ -15,6 +15,7 @@ from xml.etree import ElementTree as ET
 from zipfile import ZIP_DEFLATED, ZipFile, ZipInfo
 
 
+RESIZE_METHOD = "isolated-cut-v1"
 RADIAL_STOCK = 0.4
 WIDTH_FACTORS = (.875, .75, .625, .5, .375, .25, .125, 0., 1.25, 1.5, 2.)
 DEFAULT_BED = (220., 220.)
@@ -334,7 +335,19 @@ def crop(shape, start, axis, width):
     if not result.isNull() and len(result.Solids) > 1 and result.isValid():
         raise DisconnectedCrop("disconnected_crop", "Expected one valid connected solid",
                                "Try a different width or --auto-width", attempted_mm=[width])
-    return valid(result)
+    blank = valid(result)
+    # At a tangency the prism can split a cylindrical face and give an
+    # impossible volume gain. Keep the original only if nothing lies outside
+    # the prism and merging the split faces reproduces the whole solid.
+    if blank.Volume - shape.Volume > 1e-6:
+        outside = shape.cut(prism)
+        if (outside.isNull() or not outside.isValid() or outside.Solids
+                or not matches(outside.Volume, 0)
+                or not same_solid(valid(blank.copy().removeSplitter()), shape)):
+            raise Refusal("volume_mismatch", "Crop volume exceeds the source",
+                          "Check for tangency at the cut boundary and try a different width")
+        return valid(shape)
+    return blank
 
 
 def width_candidates(width, outer, insert):
@@ -370,9 +383,7 @@ def adaptive_crop(shape, start, axis, width, outer, insert):
                   "Check where the fragments join and try a different --width", attempted_mm=attempted)
 
 
-def resize(shape, start, axis, length, radius, new, point=None):
-    if new == radius:
-        return shape.copy()
+def resize_cut(shape, start, axis, length, radius, new, point):
     if new < radius:
         # Overlap the existing material. A merely tangent plug is unreliable in OCC.
         if point:
@@ -389,7 +400,16 @@ def resize(shape, start, axis, length, radius, new, point=None):
     if point:
         cutter = cutter.fuse(point.cutter(new))
         expected += pi/3 * (radius**2 * point.height(radius) - new**2 * point.height(new))
-    result = valid(shape2.cut(cutter).removeSplitter())
+    return shape2.cut(cutter), expected
+
+
+def resize(shape, start, axis, length, radius, new, point=None):
+    if new == radius:
+        return shape.copy()
+    cut, expected = resize_cut(shape, start, axis, length, radius, new, point)
+    # The cut can share faces with the blank and the original part.
+    # removeSplitter may modify those faces in place, even on a valid result.
+    result = valid(cut.copy().removeSplitter())
     if not isclose(result.Volume - shape.Volume, expected, rel_tol=1e-6, abs_tol=1e-6):
         raise Refusal("volume_mismatch", "Unexpected volume change after resizing",
                       "Check nearby features and verify the volume with a wider crop")
@@ -1012,7 +1032,7 @@ def generate(shape, face, output, width=24., deltas=None, mode=None,
             if output is None:
                 return None
         data = dict(schema=1, freecad_version=".".join(App.Version()[:3]),
-                    source_sha256=source_hash, **details, variants=[])
+                    source_sha256=source_hash, resize_method=RESIZE_METHOD, **details, variants=[])
         if _revision is not None:
             data["revision"] = _revision
         if profile:
@@ -1068,6 +1088,28 @@ def resolve_bore(shape, record):
     return holes[0]
 
 
+def legacy_mesh_matches(raw_source, record, values, trial, saved, coupon, scratch):
+    """Reproduce an older triangulation only on a disposable, verified import."""
+    source = import_step_snapshot(raw_source)
+    face = resolve_bore(source, record)["face"]
+    boxes = record.get("keep_box_mm")
+    geometry, radii, point, blank, _, _ = prepare(source, face, record["width_mm"], values, boxes=boxes)
+    new = radii[trial-1]
+    if new == geometry[3]:
+        return False  # Unchanged trials have always used a plain copy.
+    if boxes:
+        blank = blank.copy()  # Historical protected_trial used its own blank.
+    before, source_volume = blank.Volume, source.Volume
+    cut, expected = resize_cut(blank, *geometry, new, point)
+    legacy = valid(cut.removeSplitter())
+    if (not matches(blank.Volume, before) or not matches(source.Volume, source_volume)
+            or not isclose(legacy.Volume - before, expected, rel_tol=1e-6, abs_tol=1e-6)
+            or not same_solid(legacy, saved) or not same_solid(legacy, coupon)):
+        return False
+    rebuilt = export(legacy, scratch, "legacy")
+    return rebuilt["stl_sha256"] == record["variants"][trial-1]["stl_sha256"]
+
+
 def apply(source, trials, output, trial, *, expected_manifest_hash=None):
     """Rebuild a printed coupon before changing the full source solid."""
     folder = Path(trials)
@@ -1077,6 +1119,8 @@ def apply(source, trials, output, trial, *, expected_manifest_hash=None):
         raise ValueError("Trial manifest changed during selection. Reopen the trial folder")
     record = json.loads(raw)
     check_labels(record)
+    if "resize_method" in record and record["resize_method"] != RESIZE_METHOD:
+        raise ValueError("Unknown trial resize method")
     variants = record["variants"]
     if type(trial) is not int or not 1 <= trial <= len(variants):
         raise ValueError("Choose an existing trial number for --trial")
@@ -1109,6 +1153,7 @@ def apply(source, trials, output, trial, *, expected_manifest_hash=None):
 
     with refusal_context(face):
         shape = import_step_snapshot(raw_source)
+        legacy_source = raw_source if "resize_method" not in record else None
         del raw_source
         if not matches(record.get("source_volume_mm3"), shape.Volume):
             raise ValueError("Source volume does not match the trial run")
@@ -1177,8 +1222,12 @@ def apply(source, trials, output, trial, *, expected_manifest_hash=None):
         with new_run(output, data) as tmp:
             with TemporaryDirectory(dir=tmp) as scratch:
                 rebuilt = export(coupon, Path(scratch), label)
+                # A copy can change the triangulation of a planar face.
+                # Only unversioned series allow a second exact hash check.
                 if rebuilt["stl_sha256"] != chosen["stl_sha256"]:
-                    raise ValueError(f"Trial {label} STL differs from the reconstructed coupon")
+                    if legacy_source is None or not legacy_mesh_matches(
+                            legacy_source, record, values, trial, saved, coupon, Path(scratch)):
+                        raise ValueError(f"Trial {label} STL differs from the reconstructed coupon")
             data["full_part"] = dict(id=label, **export(full, tmp, "full-" + label))
         return data
 
