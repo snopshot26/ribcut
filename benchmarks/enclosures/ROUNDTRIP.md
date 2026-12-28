@@ -2,7 +2,7 @@
 
 Only the **E01 tray and E02 top** made it all the way through this particular check. For each one, all three STEP coupons, all three corresponding full parts and the three-object plate could be verified. A different selection, a wider crop or another CAD kernel can change the outcome.
 
-[Every trial and refusal](roundtrip.csv) · [Fixed width vs search](strict-search.csv) · [Selections and sources](cases.csv) · [Audit code](roundtrip.py)
+[Every trial and refusal](roundtrip.csv) · [Fixed width vs search](strict-search.csv) · [Selections and sources](cases.csv) · [Audit code](roundtrip.py) · [Slicer estimates](SLICING.md)
 
 ## Follow the tray
 
