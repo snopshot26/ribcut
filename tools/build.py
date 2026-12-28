@@ -66,12 +66,16 @@ def build():
         parts.append(part)
     # Rebuild from the verified, checked-in meshes. The HTML remains portable
     # even when copied without the rest of docs/.
+    model_name = "bracket.3mf"
     with TemporaryDirectory() as tmp:
         plate = Path(tmp) / "sample"
         subprocess.run([sys.executable, str(ROOT / "ribcut.py"), "plate", str(TRIALS),
                         str(plate)], stdout=subprocess.DEVNULL, check=True)
         model = (plate / "plate.3mf").read_bytes()
-        layout = (plate / "manifest.json").read_bytes()
+        # The public download has a different name from the CLI's plate.3mf.
+        data = json.loads((plate / "manifest.json").read_bytes())
+        data["plate"]["file"] = model_name
+        layout = (json.dumps(data, indent=2, allow_nan=False) + "\n").encode("utf-8")
     template = Path(__file__).with_name("viewer.html").read_text(encoding="utf-8")
     html = template.replace("@PARTS@", json.dumps(parts, separators=(",", ":")))
     html = html.replace("@VERSION@", manifest["freecad_version"])
@@ -80,7 +84,7 @@ def build():
     output.parent.mkdir(exist_ok=True)
     html = html.replace("@PLATE@", base64.b64encode(model).decode("ascii"))
     html = html.replace("@LAYOUT@", base64.b64encode(layout).decode("ascii"))
-    (output.parent / "bracket.3mf").write_bytes(model)
+    (output.parent / model_name).write_bytes(model)
     (output.parent / "layout.json").write_bytes(layout)
     output.write_text(html, encoding="utf-8")
 

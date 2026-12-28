@@ -65,6 +65,8 @@ def build(dest, tmp):
             "FIELD-TEST.md",
             "fit-log.csv",
             "examples/bracket.step",
+            "benchmarks/enclosures/fetch.py",
+            "benchmarks/enclosures/cases.csv",
         )
     ]
     paths += [

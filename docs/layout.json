@@ -2,7 +2,7 @@
   "schema": 1,
   "trials_manifest_sha256": "89c2629f5a2f16b53b84e8376febf8451f64b2d8a6aa43054b224b03c10029c6",
   "plate": {
-    "file": "plate.3mf",
+    "file": "bracket.3mf",
     "sha256": "8a07cacb0a30826d74e6b7c2b746253e8317a19dfd4a4399c2328b78f9d7917f",
     "bed_mm": [
       220.0,

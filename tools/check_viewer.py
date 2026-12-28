@@ -3,6 +3,8 @@
 Run python tools/build.py, then python tools/check_viewer.py.
 """
 
+import hashlib
+import json
 from pathlib import Path
 
 from playwright.sync_api import expect, sync_playwright
@@ -71,8 +73,13 @@ def check_viewer(browser, width, height):
     page.wait_for_function("document.querySelector('#stl').href.startsWith('blob:')")
     for ext in ("step", "stl"):
         download(page, "#" + ext, ROOT / "examples/trials" / ("03." + ext))
-    for name in ("layout.json", "bracket.3mf"):
-        download(page, f'[download="{name}"]', ROOT / "docs" / name)
+    layout = ROOT / "docs/layout.json"
+    model = ROOT / "docs/bracket.3mf"
+    for path in (layout, model):
+        download(page, f'[download="{path.name}"]', path)
+    plate = json.loads(layout.read_bytes())["plate"]
+    assert plate["file"] == model.name, plate["file"]
+    assert plate["sha256"] == hashlib.sha256(model.read_bytes()).hexdigest()
     assert not errors, errors
     page.close()
 

@@ -4,7 +4,7 @@ Compare insert fit in a cutout of the actual part. The included example is a 64 
 
 ## FreeCAD desktop
 
-1. Extract `RibCut-FreeCAD.zip` into a new folder. In FreeCAD, open **Macro → Macros** and set the user macros location to the extracted folder containing both `RibCut.FCMacro` and `ribcut.py`. Alternatively, copy both files into your existing macro directory. Open `examples/bracket.step` as a standalone solid at the document root.
+1. Extract `RibCut-FreeCAD.zip` into a new folder. In FreeCAD, open **Macro → Macros**. Record your current user macros location, then point it at the extracted folder containing both `RibCut.FCMacro` and `ribcut.py`. Open `examples/bracket.step` as a standalone solid at the document root.
 2. Select the **inside curved wall** of the center hole. Choose **Macro → Macros**, select **RibCut.FCMacro** and click **Execute**. The list may also show `ribcut.py`, the engine loaded by the macro.
 3. Check the nominal diameter in the dialog title, enter the square width, choose diameter or radius and enter signed changes separated by commas. RibCut uses millimetres even when FreeCAD displays inches. For the bracket, try 24 mm, **diameter** and `-0.1,0,0.1`.
 4. Choose **Coupons only** for your first run. For a fixed width leave the adjustment and search controls off. **Adjust width for stock and connectivity** tries other sizes when needed. To protect a support use [Keep boxes](#keep-a-support-and-limit-volume). To print the trials together, check **STEP + STL + 3MF plate** and set your usable bed width, depth and gap.
@@ -14,6 +14,10 @@ Compare insert fit in a cutout of the actual part. The included example is a 64 
 8. After testing, **clear the selection** and run RibCut again. Choose the saved trial folder, select the trial number and choose a parent directory. Open the full STEP in the new `RibCut-adjusted` folder to check the result. This uses the saved solid, so edits made in FreeCAD since the trial run are excluded.
 
 Without a saved source, select the same wall again on the unchanged part, repeat the original settings and choose the matching trial number under **Also export full part?** This also works for older macro runs.
+
+**Tested setup.** The desktop workflow was exercised in FreeCAD 1.1.3 on Linux (OCCT 7.9.2). Package checks on other operating systems do not exercise the FreeCAD dialogs. To check the extracted examples with standard Python alone, run `python3 ribcut.py plate examples/trials plate-demo` from the new folder. Expect `plate-demo/plate.3mf` with three objects and `plate-demo/manifest.json`.
+
+**Return to a previous version.** Close FreeCAD, keep the original input and each complete run in separate locations, then reopen FreeCAD and restore the previous macro location. Keep the engine and macro from the same archive together. Use the original version to replay its own runs. Never overwrite a source STEP with a trial or adjusted part.
 
 ### How the saved solid is checked
 
@@ -121,13 +125,32 @@ Read `width_search` for the cap, retained percentage, attempts and ordered `reje
 
 Every coupon with a keep box and every full part must pass a STEP check before its output folder appears. RibCut reopens the file, compares the solids, checks the directed bore and verifies required stock and boxes again. A higher precision source or a different crop may help when the CAD kernel cannot reproduce the shape. A width search stops on this failure. Ordinary coupons without boxes still require a separate check of the saved STEP before use. The [enclosure audit](https://github.com/snopshot26/ribcut/blob/main/benchmarks/enclosures/ROUNDTRIP.md) follows each trial through application.
 
-For a second example, [fetch the E01 tray](https://github.com/snopshot26/ribcut/blob/main/benchmarks/enclosures/README.md#check-one-source) from the repository checkout. Its outer wall sits beside Face29. With FreeCAD 1.1.3 the first command reduces the width from 24 to 21 mm and the retained volume from 5.31% to 4.70%. The second deliberately fails with `support_loss` because 12 mm removes that wall section.
+### Try a keypad tray
+
+Use the [current source ZIP](https://github.com/snopshot26/ribcut/archive/refs/heads/main.zip) or an extracted bundle containing `benchmarks/enclosures/fetch.py`. The older v0.7.0 bundle lacks the checker and width search.
+
+The optional download is the [Hackpad tray by rishith-c](https://github.com/rishith-c/hackpad/blob/f2aff6fc5523c1abe242b8eeb0cabfe6107b6774/production/Bottom.step) ([upstream MIT license](https://github.com/rishith-c/hackpad/blob/f2aff6fc5523c1abe242b8eeb0cabfe6107b6774/LICENSE)). Only `--fetch` downloads missing inputs. For E01 the checker verifies 99,690 bytes and SHA-256. With `--cad` it also checks the solid, bore and wall section. Use the interpreter from [Command line](#command-line) and fresh output paths.
 
 ```sh
-tray=../enclosure-cache/1f428f8bf3b404fa2c14718cad8e0ad6f6776f8037fe3fef14f6e3387bbd1033.step
-/usr/bin/python3 ribcut.py plan "$tray" --face 29 --width 24 --keep-box -49 -43.5 -0.5 -48 -40.5 2.5 --search-retained 5
-/usr/bin/python3 ribcut.py plan "$tray" --face 29 --width 12 --keep-box -49 -43.5 -0.5 -48 -40.5 2.5
+/usr/bin/python3 benchmarks/enclosures/fetch.py tray-input --case E01 --fetch --cad
+tray=tray-input/1f428f8bf3b404fa2c14718cad8e0ad6f6776f8037fe3fef14f6e3387bbd1033.step
+/usr/bin/python3 ribcut.py inspect "$tray"
 ```
+
+Look for Face29, Ø4.2 mm, depth 4 mm at (−42, −42, −1) pointing along +Z. The box below protects 1 × 3 × 3 mm of the outer wall beside the boss. **Expect a refusal** on the first attempt. The 24 mm blank retains 5.31% of the tray by volume. `retained_limit` exits with status 1 and leaves no `tray-rejected` folder.
+
+```sh
+/usr/bin/python3 ribcut.py generate "$tray" tray-rejected --face 29 --keep-box -49 -43.5 -0.5 -48 -40.5 2.5 --max-retained 5
+```
+
+Let the search try nearby widths, keeping the same wall and cap. On FreeCAD 1.1.3 a 21 mm square retained 4.70%. Open `tray-trials/plate.3mf` in a slicer. Rehearse trial 03 on the full solid in a separate folder, then inspect `tray-full/full-03.step`. This checks a Ø4.3 mm export. It cannot tell you which diameter fits your insert.
+
+```sh
+/usr/bin/python3 ribcut.py generate "$tray" tray-trials --face 29 --keep-box -49 -43.5 -0.5 -48 -40.5 2.5 --search-retained 5 --plate
+/usr/bin/python3 ribcut.py apply "$tray" tray-trials tray-full --trial 3
+```
+
+As a control, `/usr/bin/python3 ribcut.py plan "$tray" --face 29 --width 12 --keep-box -49 -43.5 -0.5 -48 -40.5 2.5` must fail with `support_loss`. A narrower cut would remove the wall section.
 
 ## Size a heat-set insert
 
