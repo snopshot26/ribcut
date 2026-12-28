@@ -14,9 +14,31 @@ def export_options(parent, title, engine):
     dialog = Qt.QDialog(parent)
     dialog.setWindowTitle(title)
     form = Qt.QFormLayout(dialog)
+    form.setRowWrapPolicy(Qt.QFormLayout.WrapLongRows)
+
+    def note(text):
+        label = Qt.QLabel(text)
+        label.setWordWrap(True)
+        form.addRow(label)
+
     adapt = Qt.QCheckBox("Adjust width for stock and connectivity")
     form.addRow(adapt)
-    form.addRow(Qt.QLabel("May shrink the crop or include the entire solid."))
+    note("May shrink the crop or include the entire solid.")
+    boxes = Qt.QLineEdit()
+    boxes.setPlaceholderText("xmin ymin zmin xmax ymax zmax")
+    form.addRow("Keep boxes (mm)", boxes)
+    note("Optional supports in model mm. Enter xmin ymin zmin xmax ymax zmax. "
+         "Separate boxes with a semicolon.")
+    limit = Qt.QDoubleSpinBox()
+    limit.setRange(0, 100)
+    limit.setSuffix(" %")
+    limit.setSpecialValueText("Off")
+    form.addRow("Search up to", limit)
+    note("Search for the nearest width at or below this volume cap. Requires a keep box.")
+    boxes.textChanged.connect(lambda text: adapt.setEnabled(not text.strip() and not limit.value()))
+    limit.valueChanged.connect(lambda value: adapt.setEnabled(not value and not boxes.text().strip()))
+    adapt.toggled.connect(boxes.setDisabled)
+    adapt.toggled.connect(limit.setDisabled)
     enabled = Qt.QCheckBox("STEP + STL + 3MF plate")
     form.addRow(enabled)
     values = []
@@ -30,22 +52,209 @@ def export_options(parent, title, engine):
         enabled.toggled.connect(spin.setEnabled)
         form.addRow(name, spin)
         values.append(spin)
-    form.addRow(Qt.QLabel("Only coupons go on the plate. Original orientation is preserved."))
+    note("Only coupons go on the plate. Original orientation is preserved.")
     snapshot = Qt.QCheckBox("Save source.step for later apply")
     form.addRow(snapshot)
-    form.addRow(Qt.QLabel("Includes the complete selected solid in the trial folder."))
+    note("Includes the complete selected solid in the trial folder.")
     buttons = Qt.QDialogButtonBox(Qt.QDialogButtonBox.Ok | Qt.QDialogButtonBox.Cancel)
     buttons.accepted.connect(dialog.accept)
     buttons.rejected.connect(dialog.reject)
     form.addRow(buttons)
+    dialog.resize(460, dialog.sizeHint().height())
     execute = dialog.exec if hasattr(dialog, "exec") else dialog.exec_
     if execute() != Qt.QDialog.Accepted:
         return None
     settings = dict(snapshot=snapshot.isChecked(), auto_width=adapt.isChecked())
+    if boxes.text().strip():
+        try:
+            settings["keep_box"] = [list(map(float, item.split())) for item in boxes.text().split(";")]
+        except ValueError:
+            raise ValueError("Separate six coordinates with spaces and use a decimal point in each box")
+    if limit.value():
+        settings["search_retained"] = limit.value()
     if enabled.isChecked():
         x, y, gap = (spin.value() for spin in values)
         settings.update(bed=(x, y), gap=gap)
     return settings
+
+
+def projection(engine, source, blank, data, elevation):
+    """Orthographic previews of the original and actual blank in the crop frame."""
+    from PySide import QtCore, QtGui
+
+    origin = App.Vector(*data["start_mm"])
+    axis = App.Vector(*data["axis"])
+    u, v = engine.crop_axes(axis)
+    if elevation:
+        v = axis
+
+    def project(p):
+        d = p - origin
+        return d.dot(u), d.dot(v)
+
+    def drawing(solid):
+        # Project the real stock, including both visible and hidden edges.
+        points, triangles = solid.tessellate(0.03)
+        lines = [[project(p) for p in edge.discretize(Deflection=0.03)]
+                 for edge in solid.Edges if not edge.Degenerated]
+        return list(map(project, points)), triangles, lines
+
+    original = drawing(source)
+    kept = drawing(blank)
+    boxes = [drawing(engine.support_solid(box)) for box in data.get("keep_box_mm", [])]
+    half = data["width_mm"]/2
+    depth = data["depth_mm"]
+    stock = max(data["diameter_mm"], *data["trial_diameters_mm"])/2 + engine.RADIAL_STOCK
+    xs, ys = zip(*original[0])
+    bottom, top = (min(ys), max(ys)) if elevation else (-half, half)
+    x0, x1 = min(-half, min(xs)), max(half, max(xs))
+    y0, y1 = min(bottom, min(ys)), max(top, max(ys))
+    image = QtGui.QPixmap(1200, 840)
+    image.fill(QtGui.QColor("#f8fafc"))
+    scale = min(1100/(x1-x0), 740/(y1-y0))
+
+    def pixel(x, y):
+        return QtCore.QPointF(600 + scale*(x-(x0+x1)/2), 420 - scale*(y-(y0+y1)/2))
+
+    paint = QtGui.QPainter(image)
+
+    def pen(color, width, dashed=False):
+        stroke = QtGui.QPen(QtGui.QColor(color), width)
+        if dashed:
+            stroke.setStyle(QtCore.Qt.DashLine)
+        paint.setPen(stroke)
+
+    def layer(mesh, fill, edge_color):
+        points, triangles, lines = mesh
+        vertices = [pixel(*p) for p in points]
+        paint.setRenderHint(QtGui.QPainter.Antialiasing, False)
+        paint.setBrush(QtGui.QColor(fill))
+        paint.setPen(QtCore.Qt.NoPen)
+        for a, b, c in triangles:
+            paint.drawPolygon(QtGui.QPolygonF([vertices[a], vertices[b], vertices[c]]))
+        paint.setRenderHint(QtGui.QPainter.Antialiasing)
+        paint.setBrush(QtCore.Qt.NoBrush)
+        pen(edge_color, 4)
+        for line in lines:
+            paint.drawPolyline(QtGui.QPolygonF([pixel(*p) for p in line]))
+
+    try:
+        layer(original, "#e2e8f0", "#64748b")
+        layer(kept, "#a7f3d0", "#065f46")
+        for box in boxes:
+            layer(box, "#e9d5ff", "#7e22ce")
+        pen("#b45309", 6, True)
+        if elevation:
+            for x in (-half, half):
+                paint.drawLine(pixel(x, bottom), pixel(x, top))
+        else:
+            paint.drawRect(QtCore.QRectF(pixel(-half, half), pixel(half, -half)))
+        pen("#1d4ed8", 5, True)
+        if elevation:
+            paint.drawRect(QtCore.QRectF(pixel(-stock, depth), pixel(stock, 0)))
+            pen("#1d4ed8", 7)
+            tip = pixel(0, depth)
+            paint.drawLine(pixel(0, 0), tip)
+            for x in (-13, 13):
+                paint.drawLine(tip, tip + QtCore.QPointF(x, 25))
+        else:
+            paint.drawEllipse(pixel(0, 0), scale*stock, scale*stock)
+            pen("#1d4ed8", 7)
+            for dx, dy in ((23, 0), (0, 23)):
+                offset = QtCore.QPointF(dx, dy)
+                paint.drawLine(pixel(0, 0) - offset, pixel(0, 0) + offset)
+    finally:
+        paint.end()
+    return image
+
+
+def review_crop(parent, engine, source, blank, data, index, width):
+    from PySide import QtCore, QtGui
+
+    class View(Qt.QGraphicsView):
+        def __init__(self, pixmap):
+            super().__init__()
+            self.setScene(Qt.QGraphicsScene(self))
+            self.scene().addPixmap(pixmap)
+            self.setRenderHint(QtGui.QPainter.SmoothPixmapTransform)
+            self.setHorizontalScrollBarPolicy(QtCore.Qt.ScrollBarAlwaysOff)
+            self.setVerticalScrollBarPolicy(QtCore.Qt.ScrollBarAlwaysOff)
+            self.setMinimumWidth(120)
+            self.setSizePolicy(Qt.QSizePolicy.Ignored, Qt.QSizePolicy.Fixed)
+            self.setFixedHeight(250)
+
+        def resizeEvent(self, event):
+            super().resizeEvent(event)
+            self.fitInView(self.sceneRect(), QtCore.Qt.KeepAspectRatio)
+
+    class PreviewBody(Qt.QWidget):
+        def resizeEvent(self, event):
+            super().resizeEvent(event)
+            narrow = self.width() < 520
+            panels.setDirection(Qt.QBoxLayout.TopToBottom if narrow else Qt.QBoxLayout.LeftToRight)
+            panel_width = self.width()-20 if narrow else (self.width()-26)//2
+            for view in self.findChildren(View):
+                view.setFixedHeight(max(120, int(panel_width*.7)))
+
+    dialog = Qt.QDialog(parent)
+    dialog.setWindowTitle(f"RibCut | Face{index} · Review crop")
+    layout = Qt.QVBoxLayout(dialog)
+    area = Qt.QScrollArea()
+    area.setWidgetResizable(True)
+    body = PreviewBody()
+    content = Qt.QVBoxLayout(body)
+    layout.addWidget(area)
+
+    def note(text):
+        label = Qt.QLabel(text)
+        label.setWordWrap(True)
+        label.setTextInteractionFlags(QtCore.Qt.TextSelectableByMouse | QtCore.Qt.TextSelectableByKeyboard)
+        content.addWidget(label)
+
+    retained = data["retained_percent"]
+    comparison = "Whole solid retained" if abs(100-retained) < 1e-9 else (
+        "Above 50%" if retained > 50 else "At or below 50%")
+    note(f"<b>{data['width_mm']:g} mm square · {retained:.2f}% retained · {comparison}</b><br>"
+         f"Requested {width:g} mm. Before resizing: {data['blank_volume_mm3']:.2f} of "
+         f"{data['source_volume_mm3']:.2f} mm³.")
+    panels = Qt.QHBoxLayout()
+    content.addLayout(panels)
+    for elevation, name in enumerate(("Along bore", "Side view")):
+        column = Qt.QVBoxLayout()
+        column.addWidget(Qt.QLabel(name))
+        column.addWidget(View(projection(engine, source, blank, data, elevation)))
+        panels.addLayout(column)
+    note("Gray source · Green blank · Orange dashed cut · Blue axis and required radial stock · "
+         "Purple keep boxes. Projections include hidden edges.")
+    axis = ", ".join(f"{v:.4g}" for v in data["axis"])
+    note(f"Face{index} · Axis ({axis}) · Ø{data['diameter_mm']:g} × {data['depth_mm']:g} mm · "
+         f"{data['hole_type']} · Trials Ø" + ", ".join(f"{d:g}" for d in data["trial_diameters_mm"]) + " mm")
+    boxes = data.get("keep_box_mm", [])
+    if boxes:
+        for i, box in enumerate(boxes, 1):
+            note(f"Keep box {i} (mm): " + " ".join(f"{d:g}" for d in box))
+    else:
+        note("No keep boxes specified. Inspect the remaining ribs and supports.")
+    if "width_search" in data:
+        search = data["width_search"]
+        note(f"Volume cap {search['limit_percent']:g}% · Resized coupons checked in CAD.")
+        for rejection in search["rejected"]:
+            note(f"{rejection['width_mm']:g} mm [{rejection['code']}] {rejection['message']}. "
+                 f"{rejection['action']}.")
+    else:
+        note("Resizing remains unchecked.")
+    note("CAD checks cover the bore, stock, connected blank and specified boxes. "
+         "Mesh, material use, printed fit and strength remain unverified.")
+    content.addStretch()
+    area.setWidget(body)
+    buttons = Qt.QDialogButtonBox(Qt.QDialogButtonBox.Ok | Qt.QDialogButtonBox.Cancel)
+    buttons.button(Qt.QDialogButtonBox.Ok).setText("Choose folder…")
+    buttons.accepted.connect(dialog.accept)
+    buttons.rejected.connect(dialog.reject)
+    layout.addWidget(buttons)
+    dialog.resize(820, 600)
+    execute = dialog.exec if hasattr(dialog, "exec") else dialog.exec_
+    return execute() == Qt.QDialog.Accepted
 
 
 def new_folder(folder, name):
@@ -133,14 +342,21 @@ def run(engine):
     settings = export_options(parent, title, engine)
     if settings is None:
         return
-    folder = Qt.QFileDialog.getExistingDirectory(parent, "Choose a parent directory for new trials")
-    if not folder:
-        return
-    output = new_folder(folder, "RibCut")
-    data = engine.generate(shape, index, output, width, deltas, mode, options.index(choice) or None,
+    def destination(source, blank, data):
+        nonlocal output
+        if review_crop(parent, engine, source, blank, data, index, width):
+            folder = Qt.QFileDialog.getExistingDirectory(parent, "Choose a parent directory for new trials")
+            if folder:
+                output = new_folder(folder, "RibCut")
+                return output
+
+    output = None
+    data = engine.generate(shape, index, destination, width, deltas, mode, options.index(choice) or None,
                            **settings)
+    if data is None:
+        return
     message = f"Saved {len(changes)} trials and manifest in {output}"
-    if settings["auto_width"]:
+    if settings["auto_width"] or "width_search" in data:
         message += f"\nCrop width {data['width_mm']:g} mm (requested {width:g} mm)."
     if "bed" in settings:
         message += "\nIncludes plate.3mf."

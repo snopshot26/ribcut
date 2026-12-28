@@ -2,9 +2,10 @@
 
 import argparse
 from contextlib import contextmanager
+from decimal import Decimal
 import hashlib
 import json
-from math import degrees, frexp, hypot, isclose, isfinite, pi, tan
+from math import degrees, frexp, hypot, isclose, isfinite, pi, prod, tan
 from pathlib import Path
 import struct
 import sys
@@ -304,11 +305,15 @@ class DisconnectedCrop(Refusal):
     """Only a valid multi-solid intersection is eligible for a width retry."""
 
 
-def crop(shape, start, axis, width):
+def crop_axes(axis):
     side = App.Vector(1, 0, 0) if abs(axis.x) < 0.9 else App.Vector(0, 1, 0)
     other = axis.cross(side)
     other.normalize()
-    side = other.cross(axis)
+    return other.cross(axis), other
+
+
+def crop(shape, start, axis, width):
+    side, other = crop_axes(axis)
     bounds = shape.BoundBox
     depth = bounds.DiagonalLength + 1
     # The projected extent of the whole bounding box is conservative even
@@ -398,6 +403,123 @@ def resize_trial(shape, blank, geometry, new, point, insert, export_full):
         check_insert_wall(full, geometry, new, insert, "full part")
         check_insert_wall(coupon, geometry, new, insert, "coupon")
     return coupon, full
+
+
+def support_options(keep_box, search_retained, auto_width=False, max_retained=None):
+    if search_retained is not None:
+        if not number(search_retained) or not 0 < search_retained <= 100:
+            raise ValueError("Use a --search-retained percentage above 0 and at most 100")
+        if max_retained is not None:
+            raise ValueError("Use either --search-retained or --max-retained")
+        if keep_box is None:
+            raise ValueError("--search-retained requires at least one --keep-box")
+    if keep_box is None:
+        return None
+    if auto_width:
+        raise ValueError("Use --keep-box with a fixed width or --search-retained instead of --auto-width")
+    if not isinstance(keep_box, (list, tuple)) or not keep_box:
+        raise ValueError("Supply at least one --keep-box")
+    boxes = []
+    for box in keep_box:
+        if not isinstance(box, (list, tuple)) or len(box) != 6 or not all(map(number, box)):
+            raise ValueError("Use six finite --keep-box coordinates in mm")
+        spans = [b-a for a, b in zip(box[:3], box[3:])]
+        if min(spans) <= 1e-7 or not isfinite(prod(spans)) or prod(spans) <= 1e-6:
+            raise ValueError("Use increasing --keep-box bounds enclosing more than 0.000001 mm³")
+        boxes.append(list(box))
+    return boxes
+
+
+def support_solid(box):
+    spans = [b-a for a, b in zip(box[:3], box[3:])]
+    return valid(Part.makeBox(*spans, App.Vector(*box[:3])))
+
+
+def check_support(shape, boxes, part):
+    """Check the entire required volume. Even a thin missing sliver is a failure."""
+    for i, box in enumerate(boxes, 1):
+        patch = support_solid(box)
+        common = shape.common(patch)
+        missing = patch.cut(shape)
+        if (common.isNull() or missing.isNull() or not common.isValid() or not missing.isValid()
+                or len(common.Solids) != 1 or missing.Solids or not matches(missing.Volume, 0)
+                or not matches(common.Volume, patch.Volume)):
+            raise Refusal("support_loss", f"Required box {i} is not intact in the {part}",
+                          "Check the box in model coordinates, crop width and largest trial bore")
+
+
+def check_guarded_solid(shape, geometry, outer, kind, point, boxes, part):
+    """Re-identify the selected wall on the result and repeat the stock tests."""
+    start, axis, depth, radius = geometry
+    expected = dict(start_mm=list(start), axis=list(axis), depth_mm=depth, diameter_mm=2*radius)
+    holes = matching_bores(shape, expected)
+    if len(holes) != 1:
+        raise Refusal("bore_changed", f"Cannot confirm the selected bore in the {part}",
+                      "Compare the directed axis, straight depth and diameter with the source")
+    wall = selected_wall(shape, holes[0]["face"])
+    tip, actual = enough_wall(shape, *bore(wall), outer, wall)
+    if (actual != kind or bool(point) != bool(tip) or
+            (tip and (not matches(point.half_angle, tip.half_angle)
+                      or not matches(list(point.direction), list(tip.direction))))):
+        raise Refusal("bore_changed", f"Bore ends changed in the {part}",
+                      "Check the opening and blind end in a section view")
+    check_support(shape, boxes, part)
+
+
+def protected_trial(shape, blank, geometry, new, point, insert, export_full, outer, kind, boxes):
+    # Keep the source and blank pristine across candidate widths and trial sizes.
+    coupon, full = resize_trial(shape.copy(), blank.copy(), geometry, new, point, insert, export_full)
+    resized = (*geometry[:3], new)
+    check_guarded_solid(coupon, resized, outer, kind, point, boxes, "resized coupon")
+    if full is not None:
+        check_guarded_solid(full, resized, outer, kind, point, boxes, "resized full part")
+    return coupon, full
+
+
+def search_widths(width, outer, insert):
+    # Compare decimal mm so floating-point subtraction cannot flip a tie.
+    target = Decimal(str(width))
+    return sorted({width, *width_candidates(width, outer, insert)},
+                  key=lambda w: (abs(Decimal(str(w)) - target), w))
+
+
+def check_retained(retained, limit):
+    if retained > limit and not isclose(retained, limit, rel_tol=1e-12):
+        raise Refusal("retained_limit", f"Crop retains {retained:.6g}% of the original solid, "
+                      f"above the {limit:g}% limit", "Check a narrower width with plan")
+
+
+def protected_crop(shape, geometry, radii, point, kind, outer, insert, width, boxes, limit):
+    check_support(shape, boxes, "source")
+    if limit is None:
+        with refusal_context(None, [width]):
+            blank = crop(shape.copy(), *geometry[:2], width)
+            check_guarded_solid(blank, geometry, outer, kind, point, boxes, "blank")
+            return blank, None
+
+    attempted, rejected = [], []
+    profile = checked_insert(insert) if insert else None
+    for candidate in search_widths(width, outer, insert):
+        attempted.append(candidate)
+        try:
+            if candidate <= 2*outer:
+                raise Refusal("narrow_crop", "Crop too narrow", f"Use a width above {2*outer:g} mm")
+            blank = crop(shape.copy(), *geometry[:2], candidate)
+            retained = 100*blank.Volume / shape.Volume
+            check_retained(retained, limit)
+            check_guarded_solid(blank, geometry, outer, kind, point, boxes, "blank")
+            for new in radii:
+                protected_trial(shape, blank, geometry, new, point, profile, False, outer, kind, boxes)
+        except Refusal as error:
+            rejected.append(dict(width_mm=candidate, code=error.code, message=error.message, action=error.action))
+            continue
+        return blank, dict(requested_mm=width, attempted_mm=attempted, rejected=rejected,
+                           limit_percent=limit, retained_percent=retained)
+    reasons = ", ".join(f"{r['width_mm']:g} mm [{r['code']}]" for r in rejected)
+    error = Refusal("no_acceptable_width", f"No acceptable width at {limit:g}% or below. {reasons}",
+                    "Check the support location and compare a fixed width with plan", attempted_mm=attempted)
+    error.rejected = rejected
+    raise error
 
 
 def digest(path):
@@ -622,6 +744,35 @@ def check_labels(manifest):
         sequence = width_candidates(requested, outer, manifest.get("insert"))
         if attempts != sequence[:len(attempts)]:
             raise ValueError("Inconsistent automatic width sequence")
+    if "keep_box_mm" in manifest or "width_search" in manifest:
+        width = manifest.get("width_mm")
+        if not number(width) or width <= 0 or manifest.get("keep_box_mm") is None:
+            raise ValueError("Incomplete protected width settings")
+        if "width_search" not in manifest:
+            support_options(manifest["keep_box_mm"], None, "auto_width" in manifest)
+            return
+        search = manifest["width_search"]
+        if not isinstance(search, dict) or search.get("limit_percent") is None:
+            raise ValueError("Invalid width search")
+        limit = search["limit_percent"]
+        support_options(manifest["keep_box_mm"], limit, "auto_width" in manifest)
+        requested = search.get("requested_mm")
+        attempts = search.get("attempted_mm")
+        rejected = search.get("rejected")
+        retained = search.get("retained_percent")
+        if (not number(requested) or requested <= 0 or not number(retained) or retained <= 0
+                or not isinstance(attempts, list) or not attempts or not all(map(number, attempts))
+                or not isinstance(rejected, list) or len(rejected) != len(attempts)-1):
+            raise ValueError("Incomplete width search")
+        outer = max(nominal, *diameters)/2 + RADIAL_STOCK
+        sequence = search_widths(requested, outer, manifest.get("insert"))
+        if (attempts != sequence[:len(attempts)] or attempts[-1] != width or width <= 2*outer
+                or any(not isinstance(item, dict) or not number(item.get("width_mm"))
+                       or item["width_mm"] != w or not all(isinstance(item.get(k), str) and item[k]
+                                                         for k in ("code", "message", "action"))
+                       for w, item in zip(attempts, rejected))):
+            raise ValueError("Inconsistent width search sequence")
+        check_retained(retained, limit)
 
 
 def plate(trials, output, bed=DEFAULT_BED, gap=DEFAULT_GAP):
@@ -635,6 +786,10 @@ def plate(trials, output, bed=DEFAULT_BED, gap=DEFAULT_GAP):
         data["insert"] = manifest["insert"]
     if "auto_width" in manifest:
         data.update(auto_width=manifest["auto_width"], width_mm=manifest["width_mm"])
+    if "keep_box_mm" in manifest:
+        data.update(keep_box_mm=manifest["keep_box_mm"], width_mm=manifest["width_mm"])
+        if "width_search" in manifest:
+            data["width_search"] = manifest["width_search"]
     with new_run(output, data) as tmp:
         data["plate"] = write_plate(source, tmp, manifest["variants"], bed, gap)
     return data
@@ -670,7 +825,7 @@ def selected_wall(shape, face):
     return shape.Faces[face-1]
 
 
-def prepare(shape, face, width, values, *, auto_width=False, insert=None):
+def prepare(shape, face, width, values, *, auto_width=False, insert=None, boxes=None, search_retained=None):
     """Check the stock needed for the entire trial range before either export."""
     wall = selected_wall(shape, face)
     start, axis, length, radius = bore(wall)
@@ -683,13 +838,16 @@ def prepare(shape, face, width, values, *, auto_width=False, insert=None):
     if min(radii) < 0.1:
         raise Refusal("small_bore", "Bore too small",
                       "Check that every trial diameter is at least 0.2 mm")
-    if not auto_width and width <= 2*outer:
+    if not auto_width and search_retained is None and width <= 2*outer:
         raise Refusal("narrow_crop", "Crop too narrow",
                       f"Use a width above {2*outer:g} mm or enable --auto-width")
     point, kind = enough_wall(shape, start, axis, length, radius, outer, wall)
     if insert:
         check_insert_depth(insert, kind, length)
-    if auto_width:
+    if boxes:
+        blank, choice = protected_crop(shape, (start, axis, length, radius), radii, point, kind, outer,
+                                       insert, width, boxes, search_retained)
+    elif auto_width:
         blank, choice = adaptive_crop(shape, start, axis, width, outer, insert)
     else:
         with refusal_context(face, [width]):
@@ -745,7 +903,7 @@ def trial_options(insert, insert_step, compensation, mode, deltas, width, auto_w
     return None, (deltas, mode, settings(deltas, mode, width))
 
 
-def prepare_trials(shape, face, width, profile, manual, auto_width, apply=None):
+def prepare_trials(shape, face, width, profile, manual, auto_width, apply=None, *, boxes=None, search_retained=None):
     """Compute the same stock envelope, connected blank and trial settings for both commands."""
     if profile:
         nominal = bore(selected_wall(shape, face))[3] * 2
@@ -756,23 +914,28 @@ def prepare_trials(shape, face, width, profile, manual, auto_width, apply=None):
         deltas, mode, values = manual
     if apply is not None and not 1 <= apply <= len(values):
         raise ValueError("Choose an existing trial number for --apply")
-    prepared = prepare(shape, face, width, values, auto_width=auto_width, insert=profile)
+    prepared = prepare(shape, face, width, values, auto_width=auto_width, insert=profile,
+                       boxes=boxes, search_retained=search_retained)
     geometry, _, point, _, _, choice = prepared
     start, axis, length, radius = geometry
     data = dict(source_volume_mm3=shape.Volume,
                 face=face, diameter_mm=radius*2, start_mm=list(start), axis=list(axis),
                 depth_mm=length, width_mm=width, input_mode=mode,
                 input_deltas_mm=[float(d) for d in deltas.split(",")])
+    if boxes:
+        data["keep_box_mm"] = boxes
     if choice:
-        data.update(width_mm=choice["attempted_mm"][-1], auto_width=choice)
+        data["width_mm"] = choice["attempted_mm"][-1]
+        data["auto_width" if auto_width else "width_search"] = choice
     if point:
         data["drill_point"] = point_settings(point, radius)
     return prepared, values, data
 
 
 def plan(shape, face, width=24., deltas=None, mode=None, *,
-         insert=None, insert_step=None, compensation=None, auto_width=False):
-    """Preview a STEP path or desktop shape without resizing or exporting anything."""
+         insert=None, insert_step=None, compensation=None, auto_width=False, keep_box=None, search_retained=None):
+    """Preview a STEP path or desktop shape. Only a constrained search preflights resizes."""
+    boxes = support_options(keep_box, search_retained, auto_width)
     profile, manual = trial_options(insert, insert_step, compensation, mode, deltas, width, auto_width)
     with refusal_context(face):
         if type(face) is not int or face < 1:
@@ -783,7 +946,13 @@ def plan(shape, face, width=24., deltas=None, mode=None, *,
         else:
             cad()
             shape = valid(shape)
-        prepared, _, data = prepare_trials(shape, face, width, profile, manual, auto_width)
+        prepared, _, data = prepare_trials(shape, face, width, profile, manual, auto_width,
+                                           boxes=boxes, search_retained=search_retained)
+    return plan_details(prepared, profile, data)
+
+
+def plan_details(prepared, profile, details):
+    data = details.copy()
     _, radii, _, blank, kind, _ = prepared
     volume = blank.Volume
     data.update(hole_type=kind, trial_diameters_mm=[r*2 for r in radii],
@@ -794,13 +963,24 @@ def plan(shape, face, width=24., deltas=None, mode=None, *,
         data["insert"] = dict(profile, hole_type=kind)
         data["checked"].append("insert_depth")
         data["unchecked"].append("insert_walls")
+    if "keep_box_mm" in data:
+        data["checked"].append("support_boxes")
+    if "width_search" in data:
+        data["checked"].extend(["retained_limit", "resize"])
+        data["unchecked"].remove("resize")
+        if profile:
+            data["insert"] = checked_insert(data["insert"])
+            data["checked"].append("insert_walls")
+            data["unchecked"].remove("insert_walls")
     return data
 
 
 def generate(shape, face, output, width=24., deltas=None, mode=None,
              apply=None, source_hash=None, *, bed=None, gap=DEFAULT_GAP, snapshot=False,
              insert=None, insert_step=None, compensation=None, auto_width=False,
-             max_retained=None):
+             max_retained=None, keep_box=None, search_retained=None):
+    """Export trials. A desktop output chooser may review copies and return None to cancel."""
+    boxes = support_options(keep_box, search_retained, auto_width, max_retained)
     if max_retained is not None and (not number(max_retained) or not 0 < max_retained <= 100):
         raise ValueError("Use a maximum retained volume percentage above 0 and at most 100")
     profile, manual = trial_options(insert, insert_step, compensation, mode, deltas, width, auto_width)
@@ -814,15 +994,18 @@ def generate(shape, face, output, width=24., deltas=None, mode=None,
             source_hash = hashlib.sha256(raw).hexdigest()
         else:
             shape = valid(shape)
-        prepared, values, details = prepare_trials(shape, face, width, profile, manual, auto_width, apply)
+        prepared, values, details = prepare_trials(shape, face, width, profile, manual, auto_width, apply,
+                                                   boxes=boxes, search_retained=search_retained)
     geometry, radii, point, blank, kind, choice = prepared
     attempted = choice["attempted_mm"] if choice else [width]
     with refusal_context(selected_face, attempted):
         if max_retained is not None:
             retained = 100 * blank.Volume / details["source_volume_mm3"]
-            if retained > max_retained and not isclose(retained, max_retained, rel_tol=1e-12):
-                raise Refusal("retained_limit", f"Crop retains {retained:.6g}% of the original solid, "
-                              f"above the {max_retained:g}% limit", "Check a narrower width with plan")
+            check_retained(retained, max_retained)
+        if callable(output):
+            output = output(shape.copy(), blank.copy(), plan_details(prepared, profile, details))
+            if output is None:
+                return None
         data = dict(schema=1, freecad_version=".".join(App.Version()[:3]),
                     source_sha256=source_hash, **details, variants=[])
         if profile:
@@ -834,7 +1017,12 @@ def generate(shape, face, output, width=24., deltas=None, mode=None,
                 data.update(source_step=SOURCE_STEP, selected_face=selected_face)
             for i, (delta, new) in enumerate(zip(values, radii), 1):
                 label = f"{i:02d}"
-                coupon, full = resize_trial(shape, blank, geometry, new, point, data.get("insert"), i == apply)
+                if boxes:
+                    outer = max(geometry[3], *radii) + RADIAL_STOCK
+                    coupon, full = protected_trial(shape, blank, geometry, new, point, data.get("insert"),
+                                                   i == apply, outer, kind, boxes)
+                else:
+                    coupon, full = resize_trial(shape, blank, geometry, new, point, data.get("insert"), i == apply)
                 data["variants"].append(dict(id=label, diameter_mm=new*2, delta_mm=delta,
                                              **export(coupon, tmp, label)))
                 if point:
@@ -859,11 +1047,15 @@ def same_solid(saved, expected):
             and matches(saved.common(expected).Volume, expected.Volume))
 
 
+def matching_bores(shape, record):
+    return [h for h in candidates(shape)
+            if matches(record.get("axis"), h["axis"], 1e-8)
+            and all(matches(record.get(k), h[k]) for k in ("start_mm", "depth_mm", "diameter_mm"))]
+
+
 def resolve_bore(shape, record):
     # Face numbers may change on import, and several holes can share a diameter.
-    holes = [h for h in candidates(shape)
-             if matches(record.get("axis"), h["axis"], 1e-8)
-             and all(matches(record.get(k), h[k]) for k in ("start_mm", "depth_mm", "diameter_mm"))]
+    holes = matching_bores(shape, record)
     if len(holes) != 1:
         raise ValueError("Expected exactly one bore matching the recorded origin, axis, depth and diameter")
     return holes[0]
@@ -916,7 +1108,8 @@ def apply(source, trials, output, trial, *, expected_manifest_hash=None):
         hole = resolve_bore(shape, record)
         mode, changes = record["input_mode"], record["input_deltas_mm"]
         values = settings(",".join(map(str, changes)), mode, width)
-        geometry, radii, point, blank, kind, _ = prepare(shape, hole["face"], width, values)
+        boxes = record.get("keep_box_mm")
+        geometry, radii, point, blank, kind, _ = prepare(shape, hole["face"], width, values, boxes=boxes)
     with refusal_context(face, [width]):
         new = radii[trial-1]
         data = dict(schema=1, freecad_version=".".join(App.Version()[:3]),
@@ -925,6 +1118,15 @@ def apply(source, trials, output, trial, *, expected_manifest_hash=None):
                     width_mm=width, input_mode=mode, input_deltas_mm=changes, **hole)
         if "auto_width" in record:
             data["auto_width"] = record["auto_width"]
+        if boxes:
+            data["keep_box_mm"] = boxes
+            if "width_search" in record:
+                retained = 100 * blank.Volume / shape.Volume
+                search = record["width_search"]
+                check_retained(retained, search["limit_percent"])
+                if not matches(retained, search["retained_percent"]):
+                    raise ValueError("Retained volume does not match the recorded width search")
+                data["width_search"] = search
         if "insert" in record:
             plan = record["insert"]
             if plan["hole_type"] != kind:
@@ -947,12 +1149,19 @@ def apply(source, trials, output, trial, *, expected_manifest_hash=None):
         elif "drill_point" in record or any("point_depth_mm" in item for item in variants):
             raise ValueError("Unexpected drill point settings")
 
-        coupon, full = resize_trial(shape, blank, geometry, new, point, data.get("insert"), True)
+        if boxes:
+            outer = max(geometry[3], *radii) + RADIAL_STOCK
+            coupon, full = protected_trial(shape, blank, geometry, new, point, data.get("insert"),
+                                           True, outer, kind, boxes)
+        else:
+            coupon, full = resize_trial(shape, blank, geometry, new, point, data.get("insert"), True)
         saved = import_step_snapshot(raw_step)
         if not matches(chosen.get("volume_mm3"), coupon.Volume) or not same_solid(saved, coupon):
             raise ValueError(f"Trial {label} STEP geometry does not match the reconstructed coupon")
         if "insert" in data:
             check_insert_wall(saved, geometry, new, data["insert"], "saved coupon")
+        if boxes:
+            check_support(saved, boxes, "saved coupon")
         selected["volume_mm3"] = coupon.Volume
         data["selected_trial"] = selected
         with new_run(output, data) as tmp:
@@ -997,13 +1206,18 @@ def main():
     gen = sub.add_parser("generate")
     gen.add_argument("step")
     gen.add_argument("output")
-    preview = sub.add_parser("plan", help="check stock and preview the crop without resizing or exporting")
+    preview = sub.add_parser("plan", help="check stock and preview the crop without exporting")
     preview.add_argument("step")
     for command in (gen, preview):
         command.add_argument("--face", type=int, required=True)
         command.add_argument("--width", type=float, default=24.)
         command.add_argument("--auto-width", action="store_true",
                              help="adapt the preferred width (default 24 mm) to the bore and connected stock")
+        command.add_argument("--keep-box", type=float, nargs=6, action="append",
+                             metavar=("XMIN", "YMIN", "ZMIN", "XMAX", "YMAX", "ZMAX"),
+                             help="require this solid support box in model mm (repeatable)")
+        command.add_argument("--search-retained", type=float, metavar="PERCENT",
+                             help="try nearby widths below or at this blank volume cap, requires --keep-box")
         command.add_argument("--mode", choices=("radius", "diameter"))
         command.add_argument("--deltas")
         command.add_argument("--insert", choices=tuple(INSERTS),
@@ -1048,7 +1262,8 @@ def main():
         result = list(candidates(load_step(args.step)))
     elif args.command == "plan":
         result = plan(args.step, args.face, args.width, args.deltas, args.mode, insert=args.insert,
-                      insert_step=args.insert_step, compensation=args.compensation, auto_width=args.auto_width)
+                      insert_step=args.insert_step, compensation=args.compensation, auto_width=args.auto_width,
+                      keep_box=args.keep_box, search_retained=args.search_retained)
     elif args.command == "apply":
         result = apply(args.step, args.trials, args.output, args.trial)
     elif args.command == "plate":
@@ -1065,6 +1280,7 @@ def main():
                           args.deltas, args.mode, args.apply, hashlib.sha256(raw_source).hexdigest(),
                           insert=args.insert, insert_step=args.insert_step, compensation=args.compensation,
                           auto_width=args.auto_width, max_retained=args.max_retained,
+                          keep_box=args.keep_box, search_retained=args.search_retained,
                           bed=(args.bed or DEFAULT_BED) if args.plate else None,
                           gap=DEFAULT_GAP if args.gap is None else args.gap)
     print(json.dumps(result, indent=2))

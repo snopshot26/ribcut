@@ -7,9 +7,11 @@ Compare insert fit in a cutout of the actual part. The included example is a 64 
 1. Put `RibCut.FCMacro` and `ribcut.py` together in your FreeCAD macro directory. Open a single STEP solid such as `examples/bracket.step` as a standalone object at the document root.
 2. Select the **inside curved wall** of the center hole. Choose Macro → Macros, select RibCut and execute it.
 3. Check the nominal diameter in the dialog title, enter the square width in mm, choose diameter or radius and enter signed changes separated by commas.
-4. Choose **Coupons only** for your first run. Enable **Adjust width for stock and connectivity** to try other sizes when needed. Check the saved width before printing. To print them together, check **STEP + STL + 3MF plate** and set your usable bed width, depth and gap.
-5. To apply a trial later, check **Save source.step for later apply**. This is off by default. It saves the **complete selected solid** in the trial folder, so check what you share. Choose a parent directory. The macro works on a copy and creates a new `RibCut` folder there, adding a number if necessary.
-6. After testing, **clear the selection** and run RibCut again. Choose the saved trial folder, select the trial number and choose a parent directory. Open the full STEP in the new `RibCut-adjusted` folder to check the result. This uses the saved solid, so edits made in FreeCAD since the trial run are excluded.
+4. Choose **Coupons only** for your first run. For a fixed width leave the adjustment and search controls off. **Adjust width for stock and connectivity** tries other sizes when needed. To protect a support use [Keep boxes](#keep-a-support-and-limit-volume). To print the trials together, check **STEP + STL + 3MF plate** and set your usable bed width, depth and gap.
+5. To apply a trial later, check **Save source.step for later apply**. This is off by default. It saves the **complete selected solid** in the trial folder, so check what you share.
+6. Review the actual blank before choosing a folder. Gray shows the source, green the blank, dashed orange the cut and blue the bore axis and required radial stock. Purple marks any required boxes. The two projections include hidden edges. On the example bracket, look for the one-sided sloping rib in the side view. The default square keeps about 22.43% of the solid. The 50% comparison is informational. **Cancel** or Escape leaves the document, selection and output untouched.
+7. Choose a parent directory. The macro works on a copy and creates a new `RibCut` folder there, adding a number if necessary.
+8. After testing, **clear the selection** and run RibCut again. Choose the saved trial folder, select the trial number and choose a parent directory. Open the full STEP in the new `RibCut-adjusted` folder to check the result. This uses the saved solid, so edits made in FreeCAD since the trial run are excluded.
 
 Without a saved source, select the same wall again on the unchanged part, repeat the original settings and choose the matching trial number under **Also export full part?** This also works for older macro runs.
 
@@ -55,7 +57,7 @@ Use `plan` after `inspect` to see how much of the part a coupon would keep. Use 
 
 The first command reports a blind Ø4.2 mm bore, trial diameters of 4.1, 4.2 and 4.3 mm, and about **22.4%** retained. The JSON field `retained_percent` is 100 × `blank_volume_mm3` / `source_volume_mm3`, measured before resizing. A value near 100% means a trial could use almost the whole solid. This percentage cannot predict filament use or printing time. Compare `width_mm` and, with `--auto-width`, the attempted widths and reason below.
 
-`plan` checks the selected bore, radial stock, crop connectivity and any insert depth requirement. It prints JSON without creating a trial folder, meshes or a replay manifest. Errors stop the command with a nonzero exit status. **A successful preview does not guarantee generation or fit.** Read `checked` and `unchecked` in the result. Resizing, final insert walls, mesh integrity and printer fit remain unverified. For inserts, `insert.wall_checked` stays false until generation checks the resized parts. Repeat the options with `generate` to make the trials.
+`plan` checks the selected bore, radial stock, crop connectivity and any insert depth requirement. It prints JSON without creating a trial folder, meshes or a replay manifest. Errors stop the command with a nonzero exit status. **A successful preview does not guarantee generation or fit.** Read `checked` and `unchecked` in the result. Only `--search-retained` also tests resized coupons and any insert walls during planning. Otherwise `insert.wall_checked` stays false until generation checks the resized parts. Mesh integrity and printer fit remain unverified. Repeat the options with `generate` to make the trials.
 
 For automated exports, add `--max-retained 50` to `generate` to reject a blank that keeps more than half the source volume. The Python option is `max_retained=50`. This optional limit accepts percentages above 0 and up to 100. It applies after width selection, before resizing or creating output files. It never silently trades away nearby supports to meet the limit. Use `plan` to review another width if necessary.
 
@@ -67,7 +69,7 @@ Try `python3 ribcut.py plan examples/bracket.step --face 15 --width 3` on the su
 [narrow_crop] Face15 Crop too narrow. Widths tried (mm): none. Use a width above 5.1 mm or enable --auto-width.
 ```
 
-The face number identifies your original selection, even when saving a new STEP snapshot changes face numbers. Only widths actually passed to the crop operation appear in the list. Here the stock check stopped the run before the first cut. RibCut never switches to another hole.
+The face number identifies your original selection, even when saving a new STEP snapshot changes face numbers. Here the stock check stopped the run before the first cut. A constrained search also lists candidates rejected for insufficient width before a cut. RibCut never switches to another hole.
 
 | Code | What to inspect |
 | --- | --- |
@@ -77,6 +79,9 @@ The face number identifies your original selection, even when saving a new STEP 
 | `disconnected_crop` | Locate the bridge between fragments and compare its position with the widths tried. |
 | `volume_mismatch` | The resize changed more or less volume than expected. Inspect nearby features and repeat with a wider cut. A successful plan alone cannot clear this check. |
 | `retained_limit` | Preview a narrower cut and check the ribs before trying another export. |
+| `support_loss` | Inspect the indicated box in model coordinates. Check the cut and the largest trial bore. |
+| `bore_changed` | Compare both ends, directed axis, diameter and depth with the selected wall. |
+| `no_acceptable_width` | Read the rejection at each width and compare a fixed width with the same boxes. |
 
 In Python, catch `ribcut.Refusal` (a subclass of `ValueError`) to record the stable `code`, `face`, `attempted_mm` tuple, `message` and `action`. The face is absent until one is selected. Use the code for decisions. Allow other exceptions to fail a batch, including a plain `ValueError` from the CAD kernel. The benchmark scripts continue after a model refusal and stop on unexpected errors. The historical corpus runner also recognizes the recorded STEP reader failure on 008 and exact per-file messages when replaying older engines.
 
@@ -93,6 +98,31 @@ RibCut tries the preferred width (default 24 mm) first. If it is too narrow for 
 If the intersection splits into multiple solids, RibCut tries narrower squares in eighths of the starting width down to the limit plus 0.02 mm. If those fail, it tries 1.25, 1.5 and 2 times the starting width. The first connected crop wins. The search tries at most 12 distinct widths and can miss a usable width between attempts. RibCut never keeps just one fragment of a split crop. Other failures, including insufficient stock, unsupported holes, insert wall and bed errors, still stop the run.
 
 Check the resulting reinforcement and footprint before printing. A wider cut can include the entire part. The manifest gives the chosen `width_mm`, the preference in `auto_width.requested_mm`, and each tested width in `auto_width.attempted_mm`. The `reason` is `requested`, `expanded` for a small starting size, or `disconnected` after a split. Standalone `plate` preserves this record. `apply` uses the chosen width directly and checks the saved coupon as usual.
+
+### Keep a support and limit volume
+
+Mark a solid portion of a rib or wall with **Keep boxes (mm)**. Use two opposite corners in model coordinates, in the order `xmin ymin zmin xmax ymax zmax`. For the bracket, enter `8 -1 3.1 9 1 7`. Use spaces between numbers, decimal points and a semicolon between boxes. Leave **Search up to** off to check just the requested width. Set it to **20%** to try the nearest acceptable width. Starting at 24 mm, the example keeps the box at 21 mm with about 18.58% of the original volume.
+
+```sh
+/usr/bin/python3 ribcut.py plan examples/bracket.step --face 15 --width 24 --keep-box 8 -1 3.1 9 1 7 --search-retained 20
+/usr/bin/python3 ribcut.py generate examples/bracket.step demo/guarded --face 15 --width 24 --keep-box 8 -1 3.1 9 1 7 --search-retained 20
+```
+
+Repeat `--keep-box` to require several regions. In Python use `keep_box=[[8, -1, 3.1, 9, 1, 7]], search_retained=20`. Use increasing bounds with each span above 0.0000001 mm and volume above 0.000001 mm³. RibCut checks the entire box on the original and blank, then on each resized coupon and any generated full part. It compares the intersection volume to within 0.000001 mm³ and rejects any solid remainder after subtracting the part from the box. A small box protects only that region. Inspect the rest of the rib and test the finished part.
+
+`--search-retained` requires a box and a percentage above zero and at most 100. The cap applies to the blank before resizing, with equality accepted to a relative tolerance of 1e-12. Use boxes separately from `--auto-width`. Use the search separately from `--max-retained`, which remains a final limit on a single selection.
+
+The search checks the requested width and the automatic candidate set above, ordered by absolute distance from the request, narrower first on ties. It stops at the first passing width, at most 13 distinct candidates. It can miss intermediate solutions. It repeats the bore, stock and connectivity checks and tries the diameter changes in memory, including insert checks when specified. This can take longer than an ordinary plan. Export, meshing and bed layout can still fail.
+
+Read `width_search` for the cap, retained percentage, attempts and ordered `rejected` entries. On failure, the error lists rejected widths and reason codes. In Python the `no_acceptable_width` exception also carries `rejected`. Standalone `plate` copies these settings without measuring stock. `apply` uses the chosen width and rechecks the support, any search cap and the saved trial against the original source.
+
+For a second example, [fetch the E01 tray](benchmarks/enclosures/README.md#check-one-source) from the repository checkout. Its outer wall sits beside Face29. With FreeCAD 1.1.3 the first command reduces the width from 24 to 21 mm and the retained volume from 5.31% to 4.70%. The second deliberately fails with `support_loss` because 12 mm removes that wall section.
+
+```sh
+tray=../enclosure-cache/1f428f8bf3b404fa2c14718cad8e0ad6f6776f8037fe3fef14f6e3387bbd1033.step
+/usr/bin/python3 ribcut.py plan "$tray" --face 29 --width 24 --keep-box -49 -43.5 -0.5 -48 -40.5 2.5 --search-retained 5
+/usr/bin/python3 ribcut.py plan "$tray" --face 29 --width 12 --keep-box -49 -43.5 -0.5 -48 -40.5 2.5
+```
 
 ## Size a heat-set insert
 
