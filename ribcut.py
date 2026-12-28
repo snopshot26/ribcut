@@ -3,6 +3,7 @@
 import argparse
 from contextlib import contextmanager
 from decimal import Decimal
+from functools import partial
 import hashlib
 import json
 from math import degrees, frexp, hypot, isclose, isfinite, pi, prod, tan
@@ -1411,8 +1412,27 @@ def sample(folder):
     return export(valid(body.removeSplitter()), folder, "bracket")
 
 
+class _StoreOnce(argparse.Action):
+    def __call__(self, parser, namespace, values, option_string=None):
+        if option_string is not None:
+            seen = vars(namespace).setdefault("_seen_options", set())
+            if self.dest in seen:
+                raise argparse.ArgumentError(self, "may only be specified once")
+            seen.add(self.dest)
+        setattr(namespace, self.dest, self.const if self.nargs == 0 else values)
+
+
+class _CommandParser(argparse.ArgumentParser):
+    def __init__(self, **kwargs):
+        super().__init__(**kwargs)
+        # Leave repeatable actions such as --keep-box (append) to argparse.
+        self.register("action", None, _StoreOnce)
+        self.register("action", "store", _StoreOnce)
+        self.register("action", "store_true", partial(_StoreOnce, nargs=0, const=True, default=False))
+
+
 def main():
-    parser = argparse.ArgumentParser(description=__doc__)
+    parser = _CommandParser(description=__doc__)
     sub = parser.add_subparsers(dest="command", required=True)
     sub.add_parser("sample").add_argument("folder")
     sub.add_parser("inspect").add_argument("step")

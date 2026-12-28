@@ -36,6 +36,8 @@ export PYTHONPATH=/usr/lib/freecad-python3/lib
 /usr/bin/python3 ribcut.py inspect demo/bracket.step
 ```
 
+Specify each setting once per command. Only `--keep-box` can repeat. Duplicate settings stop the command with exit code 2 before it reads inputs or creates output.
+
 Inspect lists cylindrical walls with one-based face numbers, axis, starting point, diameter and axial depth. Choose the Ø4.2 mm wall on the Z axis. On the included STEP with FreeCAD 1.1.3 this is face 15. Check the number again after any model change or STEP reimport. Candidates undergo additional geometry checks during generation.
 
 ```sh
