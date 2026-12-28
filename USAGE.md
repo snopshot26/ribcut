@@ -4,9 +4,9 @@ Compare insert fit in a cutout of the actual part. The included example is a 64 
 
 ## FreeCAD desktop
 
-1. Put `RibCut.FCMacro` and `ribcut.py` together in your FreeCAD macro directory. Open a single STEP solid such as `examples/bracket.step` as a standalone object at the document root.
-2. Select the **inside curved wall** of the center hole. Choose Macro → Macros, select RibCut and execute it.
-3. Check the nominal diameter in the dialog title, enter the square width in mm, choose diameter or radius and enter signed changes separated by commas.
+1. Extract `RibCut-FreeCAD.zip` into a new folder. In FreeCAD, open **Macro → Macros** and set the user macros location to the extracted folder containing both `RibCut.FCMacro` and `ribcut.py`. Alternatively, copy both files into your existing macro directory. Open `examples/bracket.step` as a standalone solid at the document root.
+2. Select the **inside curved wall** of the center hole. Choose **Macro → Macros**, select **RibCut.FCMacro** and click **Execute**. The list may also show `ribcut.py`, the engine loaded by the macro.
+3. Check the nominal diameter in the dialog title, enter the square width, choose diameter or radius and enter signed changes separated by commas. RibCut uses millimetres even when FreeCAD displays inches. For the bracket, try 24 mm, **diameter** and `-0.1,0,0.1`.
 4. Choose **Coupons only** for your first run. For a fixed width leave the adjustment and search controls off. **Adjust width for stock and connectivity** tries other sizes when needed. To protect a support use [Keep boxes](#keep-a-support-and-limit-volume). To print the trials together, check **STEP + STL + 3MF plate** and set your usable bed width, depth and gap.
 5. To apply a trial later, check **Save source.step for later apply**. This is off by default. It saves the **complete selected solid** in the trial folder, so check what you share.
 6. Review the actual blank before choosing a folder. Gray shows the source, green the blank, dashed orange the cut and blue the bore axis and required radial stock. Purple marks any required boxes. The two projections include hidden edges. On the example bracket, look for the one-sided sloping rib in the side view. The default square keeps about 22.43% of the solid. The 50% comparison is informational. **Cancel** or Escape leaves the document, selection and output untouched.

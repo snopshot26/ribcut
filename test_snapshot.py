@@ -72,23 +72,53 @@ class DesktopSnapshot(unittest.TestCase):
         self.assertTrue(rc.matches(resized["axis"], wall["axis"]))
         self.assertEqual(self.source.read_bytes(), raw)
 
-    def test_no_selection_macro_apply(self):
-        rc.generate(self.shape, self.face, self.run, snapshot=True)
+    def macro_apply(self, parent):
         gui, pyside = Mock(), Mock()
         gui.Selection.getSelectionEx.return_value = []
         qt = pyside.QtWidgets
-        qt.QFileDialog.getExistingDirectory.side_effect = [str(self.run), str(self.root)]
+        qt.QFileDialog.getExistingDirectory.side_effect = [str(self.run), str(parent)]
         qt.QInputDialog.getItem.side_effect = lambda *args: (args[3][2], True)
-        existing = self.root / "RibCut-adjusted"
-        existing.mkdir()
         with patch.dict(sys.modules, FreeCADGui=gui, PySide=pyside):
             runpy.run_path(str(HERE / "RibCut.FCMacro"))
+        return qt
+
+    def test_no_selection_macro_apply(self):
+        rc.generate(self.shape, self.face, self.run, snapshot=True)
+        existing = self.root / "RibCut-adjusted"
+        existing.mkdir()
+        qt = self.macro_apply(self.root)
         qt.QMessageBox.warning.assert_not_called()
         qt.QMessageBox.information.assert_called_once()
         self.assertEqual(list(existing.iterdir()), [])
         data = json.loads((self.root / "RibCut-adjusted-2/manifest.json").read_bytes())
         self.assertEqual(data["selected_trial"]["id"], "03")
         self.assertEqual(data["source_sha256"], rc.digest(self.source))
+
+    def test_macro_cancel_or_denied_save_leaves_no_partial_output(self):
+        rc.generate(self.shape, self.face, self.run, snapshot=True)
+        parent = self.root / "Prüfung β"
+        existing = parent / "RibCut-adjusted"
+        existing.mkdir(parents=True)
+        (existing / "keep.txt").write_bytes(b"previous run")
+
+        def contents():
+            return {p: rc.digest(p) if p.is_file() else None for p in self.root.rglob("*")}
+
+        before = contents()
+        qt = self.macro_apply("")
+        qt.QMessageBox.warning.assert_not_called()
+        qt.QMessageBox.information.assert_not_called()
+        self.assertEqual(contents(), before)
+
+        # Deny the final move after STEP, STL and manifest have been written.
+        # This also works for privileged test runners that ignore chmod.
+        with patch.object(Path, "rename", side_effect=PermissionError("read-only destination")) as move:
+            qt = self.macro_apply(parent)
+        move.assert_called_once_with(parent / "RibCut-adjusted-2")
+        qt.QMessageBox.information.assert_not_called()
+        qt.QMessageBox.warning.assert_called_once()
+        self.assertIn("read-only destination", qt.QMessageBox.warning.call_args.args[2])
+        self.assertEqual(contents(), before)
 
     def test_reject_changed_files(self):
         rc.generate(self.shape, self.face, self.run, deltas=".1", snapshot=True)
