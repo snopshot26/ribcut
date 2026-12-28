@@ -6,6 +6,10 @@ The Penkesu front rail (E19) has a neighboring feature we want in the test. A 24
 
 The percentage measures the connected **blank before resizing**. It does not predict filament, time, mechanical strength or fit. A box only protects the material you specify. Inspect the paths connecting that material to the bore before printing.
 
+## What changed on reopening
+
+The table below is the original search experiment. The [stricter repeat](ROUNDTRIP.md) checks protected STEP files against the same absolute volume threshold used for replay. E06 now stops before any files are delivered. Use [the current results](strict-search.csv) when checking a fresh checkout.
+
 ## One preselected limit
 
 We fixed the requested width at 24 mm, the ceiling at 5%, the faces and the support volumes before using the four Penkesu parts. The first 16 selections were used during development. Success required three different families with less retained volume than an accepted fixed plan, including one in the reserved family. The search code was frozen at [10cd823](https://github.com/snopshot26/ribcut/tree/10cd823). No face substitutions.
@@ -22,6 +26,8 @@ Eight reductions across six families. All 30 exported coupons passed STEP and ST
 Separate sensitivity runs at 2%, 10%, 25% and 50% accepted 1, 11, 12 and 12 of the 20 selections. Those runs did not determine the main result.
 
 ## Reproduce
+
+The commands below reproduce the historical tables on [10cd823](https://github.com/snopshot26/ribcut/tree/10cd823). For the stricter checks on the current branch, follow [the repeat instructions](ROUNDTRIP.md#reproduce).
 
 From the root with FreeCAD 1.1.3 and OCCT 7.9.2 on Linux, use a fresh cache for the public originals or reuse a [verified cache](README.md).
 

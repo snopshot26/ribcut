@@ -65,7 +65,13 @@ def trial(cache, row, cap):
         raise ValueError("invalid retained volume or support")
     with TemporaryDirectory() as root:
         directory = Path(root) / "coupons"
-        result = rc.generate(source, face, directory, 24, **args)
+        try:
+            result = rc.generate(source, face, directory, 24, **args)
+        except rc.Refusal as exc:
+            if directory.exists():
+                raise ValueError("partial export") from exc
+            record.update(search_status=exc.code)
+            return record
         rc.check_labels(result)
         if (
             result["width_search"] != choice["width_search"]

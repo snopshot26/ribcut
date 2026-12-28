@@ -10,7 +10,9 @@
 
 [**See 228 real STEP files, including failures**](benchmarks/) · [Preview guide](USAGE.md#preview-the-crop-before-exporting) · [Current source with macro](https://github.com/snopshot26/ribcut/archive/refs/heads/main.zip)
 
-The fixed 24 mm cut produced three verified trials on **91 of 228** parts. Adaptive width and indexed mesh export raised that to **143**. The sample is mostly washers. On 47 successful models the crop kept essentially the entire part, so a successful export alone can still be a poor use of a printer.
+On 228 mostly small mechanical parts, the fixed 24 mm cut produced three verified trials on **91**. Adaptive width and indexed mesh export raised that to **143**. [Fixing the resize step](benchmarks/resize.md) brought it to **150**. Only **74** of those 228 parts met a 50% volume cap. Preview yours before spending time on a print.
+
+For housings, [follow 20 protected cuts from preview to STEP and 3MF](benchmarks/enclosures/ROUNDTRIP.md). A coupon can be usable even when a full part cannot be verified.
 
 From the current checkout, [set up FreeCAD](USAGE.md#command-line) and check the face number with `inspect`. For the included bracket on FreeCAD 1.1.3, try the following.
 

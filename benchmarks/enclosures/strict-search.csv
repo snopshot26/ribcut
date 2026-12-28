@@ -1,0 +1,21 @@
+id,family,split,face,cap_percent,fixed_status,fixed_percent,search_status,width_mm,retained_percent,saved_pp,attempts_mm,reopened
+E01,hackpad,development,29,5.0,ok,5.31116761,ok,21.0,4.70425706,0.60691056,24 21,3
+E02,hackpad,development,11,5.0,ok,4.8326173,ok,24,4.8326173,0.0,24,3
+E03,macropad,development,32,5.0,ok,6.70419718,ok,18.0,4.89129746,1.81289973,24 21 18,3
+E04,redox,development,84,5.0,ok,3.35649041,no_acceptable_width,,,,,0
+E05,redox,development,438,5.0,unsupported_end,,unsupported_end,,,,,0
+E06,picocalc,development,314,5.0,ok,6.82463131,step_roundtrip,18.0,4.49435141,,24 21 18,0
+E07,smarthub,development,96,5.0,step,,step,,,,,0
+E08,smarthub,development,102,5.0,ok,7.30123511,ok,15.0,4.56417222,2.73706289,24 21 18 30 15,3
+E09,rebot,development,28,5.0,ok,22.96402196,no_acceptable_width,,,,,0
+E10,rebot,development,28,5.0,step,,step,,,,,0
+E11,rebot,development,70,5.0,ok,1.78051449,ok,24,1.78051449,0.0,24,3
+E12,rebot,development,2,5.0,unsupported_end,,unsupported_end,,,,,0
+E13,t-beam,development,28,5.0,ok,8.86334286,no_acceptable_width,,,,,0
+E14,t-beam,development,287,5.0,ok,7.48436893,ok,15.0,4.6346024,2.84976653,24 21 18 30 15,3
+E15,t-beam,development,53,5.0,ok,9.50806912,ok,9.0,3.87855278,5.62951634,24 21 18 30 15 12 36 9,3
+E16,t-beam,development,329,5.0,ok,7.80230329,step_roundtrip,12.0,3.95252293,,24 21 18 30 15 12,0
+E17,penkesu,heldout,29,5.0,unsupported_end,,unsupported_end,,,,,0
+E18,penkesu,heldout,14,5.0,ok,30.23589751,no_acceptable_width,,,,,0
+E19,penkesu,heldout,16,5.0,ok,6.494449,ok,15.0,4.25944632,2.23500268,24 21 18 30 15,3
+E20,penkesu,heldout,25,5.0,ok,4.24425572,no_acceptable_width,,,,,0

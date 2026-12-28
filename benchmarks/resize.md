@@ -72,7 +72,8 @@ of −0.1, 0 and +0.1 mm, and no volume cap.
 ```sh
 python3 -m unittest tests.test_resize tests.test_refusals
 python3 benchmarks/corpus.py ../cad-cache ../current.csv --auto-width --workers 2
-python3 benchmarks/resize.py ../cad-cache ../current.csv
+python3 benchmarks/resize.py ../cad-cache ../current.csv > ../replay.csv
+diff -u benchmarks/resize-replay.csv ../replay.csv
 python3 benchmarks/mountings.py ../cad-cache ../current-faces.csv
 ```
 
@@ -84,14 +85,14 @@ historical exports. Use `--case 219` to restrict the extra CAD work to that
 part after checking the tables. The older `preview.py` checks outcomes
 against the historical table and should be used with its original engine.
 
-The extra checks covered 33 coupons, 33 full parts and 11 plates across
+[The trial table](resize-replay.csv) covers 33 coupons, 33 full parts and 11 plates across
 the seven first faces and four additional 219 faces that passed preview.
 They repeat each series on the original STEP
 bytes, apply all three trials separately, and crop each reopened full part
 back to the selected square. STEP checks cover the directed axis, bore
 origin, diameter, depth, ends, radial stock and volume. Both directions of
 the solid difference must leave no material outside the tested bore and
-drill point envelope. The original in-memory shape must retain its BREP
+drill point envelope. When one Boolean operation is invalid, the audit repeats both differences on opposite sides of the bore axis and checks that each pair of halves preserves the original volume. See the [protected enclosure results](enclosures/ROUNDTRIP.md) for cases that cannot be certified. The original in-memory shape must retain its BREP
 serialization after generation.
 
 For both coupon and full-part STL, the check requires a closed mesh and

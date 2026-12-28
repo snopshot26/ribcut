@@ -57,7 +57,7 @@ Use `plan` after `inspect` to see how much of the part a coupon would keep. Use 
 
 The first command reports a blind Ø4.2 mm bore, trial diameters of 4.1, 4.2 and 4.3 mm, and about **22.4%** retained. The JSON field `retained_percent` is 100 × `blank_volume_mm3` / `source_volume_mm3`, measured before resizing. A value near 100% means a trial could use almost the whole solid. This percentage cannot predict filament use or printing time. Compare `width_mm` and, with `--auto-width`, the attempted widths and reason below.
 
-`plan` checks the selected bore, radial stock, crop connectivity and any insert depth requirement. It prints JSON without creating a trial folder, meshes or a replay manifest. Errors stop the command with a nonzero exit status. **A successful preview does not guarantee generation or fit.** Read `checked` and `unchecked` in the result. Only `--search-retained` also tests resized coupons and any insert walls during planning. Otherwise `insert.wall_checked` stays false until generation checks the resized parts. Mesh integrity and printer fit remain unverified. Repeat the options with `generate` to make the trials.
+`plan` checks the selected bore, radial stock, crop connectivity and any insert depth requirement. It prints JSON without creating a trial folder, meshes or a replay manifest. Errors stop the command with a nonzero exit status. **A successful preview does not guarantee generation or fit.** Read `checked` and `unchecked` in the result. Only `--search-retained` also tests resized coupons and any insert walls during planning. Otherwise `insert.wall_checked` stays false until generation checks the resized parts. The preview does not write or reopen a STEP. It cannot prove that a mesh will close or that the printed part will fit. Repeat the options with `generate` to make the trials.
 
 For automated exports, add `--max-retained 50` to `generate` to reject a blank that keeps more than half the source volume. The Python option is `max_retained=50`. This optional limit accepts percentages above 0 and up to 100. It applies after width selection, before resizing or creating output files. It never silently trades away nearby supports to meet the limit. Use `plan` to review another width if necessary.
 
@@ -78,6 +78,7 @@ The face number identifies your original selection, even when saving a new STEP 
 | `unsupported_end` | Check the rim for a chamfer, a partial cone or a thin end. |
 | `disconnected_crop` | Locate the bridge between fragments and compare its position with the widths tried. |
 | `volume_mismatch` | The resize changed more or less volume than expected. Inspect nearby features and repeat with a wider cut. A successful plan alone cannot clear this check. |
+| `step_roundtrip` | The exported STEP could not be matched to the CAD solid. No output folder was committed. Inspect the source and try another width. Do not print an older file as a substitute. |
 | `retained_limit` | Preview a narrower cut and check the ribs before trying another export. |
 | `support_loss` | Inspect the indicated box in model coordinates. Check the cut and the largest trial bore. |
 | `bore_changed` | Compare both ends, directed axis, diameter and depth with the selected wall. |
@@ -116,7 +117,9 @@ The search checks the requested width and the automatic candidate set above, ord
 
 Read `width_search` for the cap, retained percentage, attempts and ordered `rejected` entries. On failure, the error lists rejected widths and reason codes. In Python the `no_acceptable_width` exception also carries `rejected`. Standalone `plate` copies these settings without measuring stock. `apply` uses the chosen width and rechecks the support, any search cap and the saved trial against the original source.
 
-For a second example, [fetch the E01 tray](benchmarks/enclosures/README.md#check-one-source) from the repository checkout. Its outer wall sits beside Face29. With FreeCAD 1.1.3 the first command reduces the width from 24 to 21 mm and the retained volume from 5.31% to 4.70%. The second deliberately fails with `support_loss` because 12 mm removes that wall section.
+Every coupon with a keep box and every full part must pass a STEP check before its output folder appears. RibCut reopens the file, compares the solids, checks the directed bore and verifies required stock and boxes again. A higher precision source or a different crop may help when the CAD kernel cannot reproduce the shape. A width search stops on this failure. Ordinary coupons without boxes still require a separate check of the saved STEP before use. The [enclosure audit](https://github.com/snopshot26/ribcut/blob/main/benchmarks/enclosures/ROUNDTRIP.md) follows each trial through application.
+
+For a second example, [fetch the E01 tray](https://github.com/snopshot26/ribcut/blob/main/benchmarks/enclosures/README.md#check-one-source) from the repository checkout. Its outer wall sits beside Face29. With FreeCAD 1.1.3 the first command reduces the width from 24 to 21 mm and the retained volume from 5.31% to 4.70%. The second deliberately fails with `support_loss` because 12 mm removes that wall section.
 
 ```sh
 tray=../enclosure-cache/1f428f8bf3b404fa2c14718cad8e0ad6f6776f8037fe3fef14f6e3387bbd1033.step

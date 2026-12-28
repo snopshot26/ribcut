@@ -99,10 +99,39 @@ def check_change(initial, saved, geometry, tip, new, outer):
         saved.Volume - initial.Volume, expected, rel_tol=1e-6, abs_tol=1e-6
     ):
         raise ValueError("Wrong volume change after reopening STEP")
+    if not check_differences(initial, saved, mask):
+        # OCCT can return an invalid cut even for an exact copy of a solid
+        # with a periodic wall. Repeat both differences on complementary halves.
+        u, v = rc.crop_axes(axis)
+        size = max(s.BoundBox.DiagonalLength for s in (initial, saved)) + 1
+        totals = [0.0, 0.0]
+        for sign in (-1, 1):
+            corners = [
+                start + (u * x + v * y - axis) * size
+                for x, y in ((0, -1), (sign, -1), (sign, 1), (0, 1))
+            ]
+            prism = rc.Part.Face(rc.Part.makePolygon(corners + corners[:1])).extrude(
+                axis * (2 * size)
+            )
+            halves = [shape.common(prism) for shape in (initial, saved)]
+            for index, half in enumerate(halves):
+                if half.isNull() or not half.isValid() or not half.Solids or half.Volume <= 0:
+                    raise ValueError("Cannot partition the solid difference")
+                totals[index] += half.Volume
+            if not check_differences(*halves, mask):
+                raise ValueError("Cannot verify the solid difference")
+        if not rc.matches(totals, [initial.Volume, saved.Volume]):
+            raise ValueError("Partition changed volume")
+
+
+def check_differences(initial, saved, mask):
+    """Return False only if a Boolean difference is indeterminate."""
+    complete = True
     for left, right in ((initial, saved), (saved, initial)):
         diff = left.cut(right)
         if diff.isNull() or not diff.isValid():
-            raise ValueError("Cannot verify the solid difference")
+            complete = False
+            continue
         if diff.Solids:
             outside = diff.cut(mask)
             if (
@@ -112,6 +141,7 @@ def check_change(initial, saved, geometry, tip, new, outer):
                 or not rc.matches(outside.Volume, 0)
             ):
                 raise ValueError("Material changed outside the bore envelope")
+    return complete
 
 
 def reopen(folder, item, initial, prepared, radius, label):

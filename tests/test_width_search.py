@@ -74,7 +74,7 @@ class WidthSearch(unittest.TestCase):
         self.assertNotIn("auto_width", run)
         self.assertEqual(run["width_search"], plan["width_search"])
         self.assertIn("resize", plan["checked"])
-        self.assertEqual(plan["unchecked"], ["mesh", "printer_fit"])
+        self.assertEqual(plan["unchecked"], ["step_roundtrip", "mesh", "printer_fit"])
         search = run["width_search"]
         self.assertEqual(search["attempted_mm"], [24, 21])
         self.assertEqual(search["rejected"][0]["code"], "retained_limit")

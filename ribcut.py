@@ -895,7 +895,7 @@ def snapshot_selection(shape, face):
         solid.exportStep(str(path))
         raw = read_step_snapshot(path)
     imported = import_step_snapshot(raw)
-    if not same_solid(imported, solid):
+    if not same_solid(imported, solid, bore(selected_wall(shape, face))[:2]):
         raise ValueError("Source STEP geometry does not match the selected solid")
     hole = resolve_bore(imported, selected)
     return raw, imported, hole["face"]
@@ -989,6 +989,7 @@ def plan_details(prepared, profile, details):
         data["unchecked"].append("insert_walls")
     if "keep_box_mm" in data:
         data["checked"].append("support_boxes")
+        data["unchecked"].insert(0, "step_roundtrip")
     if "width_search" in data:
         data["checked"].extend(["retained_limit", "resize"])
         data["unchecked"].remove("resize")
@@ -1022,6 +1023,7 @@ def generate(shape, face, output, width=24., deltas=None, mode=None,
                                                    boxes=boxes, search_retained=search_retained)
     geometry, radii, point, blank, kind, choice = prepared
     attempted = choice["attempted_mm"] if choice else [width]
+    outer = max(geometry[3], *radii) + RADIAL_STOCK
     with refusal_context(selected_face, attempted):
         if max_retained is not None:
             retained = 100 * blank.Volume / details["source_volume_mm3"]
@@ -1045,17 +1047,21 @@ def generate(shape, face, output, width=24., deltas=None, mode=None,
             for i, (delta, new) in enumerate(zip(values, radii), 1):
                 label = f"{i:02d}"
                 if boxes:
-                    outer = max(geometry[3], *radii) + RADIAL_STOCK
                     coupon, full = protected_trial(shape, blank, geometry, new, point, data.get("insert"),
                                                    i == apply, outer, kind, boxes)
                 else:
                     coupon, full = resize_trial(shape, blank, geometry, new, point, data.get("insert"), i == apply)
                 data["variants"].append(dict(id=label, diameter_mm=new*2, delta_mm=delta,
                                              **export(coupon, tmp, label)))
+                if boxes:
+                    confirm_step(tmp, data["variants"][-1], coupon, geometry, new, outer,
+                                 kind, point, boxes, data.get("insert"))
                 if point:
                     data["variants"][-1]["point_depth_mm"] = point.height(new)
                 if i == apply:
                     data["full_part"] = dict(id=label, **export(full, tmp, "full-" + label))
+                    confirm_step(tmp, data["full_part"], full, geometry, new, outer,
+                                 kind, point, boxes, data.get("insert"))
             if bed is not None:
                 data["plate"] = write_plate(tmp, tmp, data["variants"], bed, gap)
         return data
@@ -1068,10 +1074,54 @@ def matches(actual, expected, tol=1e-6):
     return number(actual) and isclose(actual, expected, abs_tol=tol, rel_tol=0)
 
 
-def same_solid(saved, expected):
+def same_halves(saved, expected, start, axis):
+    """Recover a failed whole-body intersection by splitting through the bore."""
+    u, v = crop_axes(axis)
+    d = max(s.BoundBox.DiagonalLength for s in (saved, expected)) + 1
+    base = start - axis*d
+    total_a = total_b = 0.
+    for side in (-1, 1):
+        corners = [base + (u*(side*x) + v*y)*d for x, y in ((0,-1), (1,-1), (1,1), (0,1))]
+        prism = Part.Face(Part.makePolygon(corners + corners[:1])).extrude(axis*(2*d))
+        a, b = (s.common(prism) for s in (saved, expected))
+        if any(s.isNull() or not s.isValid() or not s.Solids or s.Volume <= 0 for s in (a, b)):
+            return False
+        total_a += a.Volume
+        total_b += b.Volume
+        if not matches(a.Volume, b.Volume):
+            return False
+        common = a.common(b)
+        if (common.isNull() or not common.isValid() or not common.Solids
+                or not matches(common.Volume, a.Volume) or not matches(common.Volume, b.Volume)):
+            return False
+        for difference in (a.cut(b), b.cut(a)):
+            if (difference.isNull() or not difference.isValid()
+                    or difference.Solids or not matches(difference.Volume, 0)):
+                return False
+    return matches(total_a, saved.Volume) and matches(total_b, expected.Volume)
+
+
+def same_solid(saved, expected, split=None):
     # Equal volumes alone miss moved holes and changes outside the crop.
-    return (matches(saved.Volume, expected.Volume)
-            and matches(saved.common(expected).Volume, expected.Volume))
+    if not matches(saved.Volume, expected.Volume):
+        return False
+    common = saved.common(expected)
+    if not common.isNull() and common.isValid() and common.Solids:
+        return matches(common.Volume, expected.Volume) and matches(common.Volume, saved.Volume)
+    # Some STEP seams yield an invalid or empty common even against an exact
+    # copy. Never retry an actual volume discrepancy or partial intersection.
+    return split is not None and same_halves(saved, expected, *split)
+
+
+def confirm_step(folder, item, shape, geometry, radius, outer, kind, point, boxes, insert):
+    """Keep the staged files private until the STEP itself has been checked."""
+    saved = load_step(folder / item["step"])
+    if not same_solid(saved, shape, geometry[:2]):
+        raise Refusal("step_roundtrip", f"Cannot confirm {item['step']} after reopening",
+                      "Check the source STEP and try another width before printing")
+    check_guarded_solid(saved, (*geometry[:3], radius), outer, kind, point, boxes or (), item["step"])
+    if insert:
+        check_insert_wall(saved, geometry, radius, insert, item["step"])
 
 
 def matching_bores(shape, record):
@@ -1204,14 +1254,14 @@ def apply(source, trials, output, trial, *, expected_manifest_hash=None):
         elif "drill_point" in record or any("point_depth_mm" in item for item in variants):
             raise ValueError("Unexpected drill point settings")
 
+        outer = max(geometry[3], *radii) + RADIAL_STOCK
         if boxes:
-            outer = max(geometry[3], *radii) + RADIAL_STOCK
             coupon, full = protected_trial(shape, blank, geometry, new, point, data.get("insert"),
                                            True, outer, kind, boxes)
         else:
             coupon, full = resize_trial(shape, blank, geometry, new, point, data.get("insert"), True)
         saved = import_step_snapshot(raw_step)
-        if not matches(chosen.get("volume_mm3"), coupon.Volume) or not same_solid(saved, coupon):
+        if not matches(chosen.get("volume_mm3"), coupon.Volume) or not same_solid(saved, coupon, geometry[:2]):
             raise ValueError(f"Trial {label} STEP geometry does not match the reconstructed coupon")
         if "insert" in data:
             check_insert_wall(saved, geometry, new, data["insert"], "saved coupon")
@@ -1229,6 +1279,8 @@ def apply(source, trials, output, trial, *, expected_manifest_hash=None):
                             legacy_source, record, values, trial, saved, coupon, Path(scratch)):
                         raise ValueError(f"Trial {label} STL differs from the reconstructed coupon")
             data["full_part"] = dict(id=label, **export(full, tmp, "full-" + label))
+            confirm_step(tmp, data["full_part"], full, geometry, new, outer,
+                         kind, point, boxes, data.get("insert"))
         return data
 
 

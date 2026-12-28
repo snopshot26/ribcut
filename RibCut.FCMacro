@@ -244,7 +244,7 @@ def review_crop(parent, engine, source, blank, data, index, width):
     else:
         note("Resizing remains unchecked.")
     note("CAD checks cover the bore, stock, connected blank and specified boxes. "
-         "Mesh, material use, printed fit and strength remain unverified.")
+         "STEP export, mesh, material use, printed fit and strength remain unverified.")
     content.addStretch()
     area.setWidget(body)
     buttons = Qt.QDialogButtonBox(Qt.QDialogButtonBox.Ok | Qt.QDialogButtonBox.Cancel)
