@@ -154,6 +154,38 @@ Profile selection is available on the command line. Use either `--insert` or man
 
 New insert runs record `insert.wall_checked` as true and `wall_outer_radius_mm` as the required outside radius. The catalog and older insert runs have `wall_checked` set to false. Both `plate` and `apply` accept those older runs and validate the recorded settings. Standalone `plate` copies the original status without measuring geometry. `apply` verifies the bore type and checks the selected trial’s full part, reconstructed coupon and saved coupon STEP against the wall rule, even for older runs. A successful applied manifest records the new check. Manual runs have no insert wall requirement.
 
+## Repeat trials on a changed STEP
+
+Use `revise` with the **old STEP**, its **original trial folder** and the **new STEP**, in that order. A saved macro `source.step` also works as the old STEP. The first command reads the files and prints a comparison. It creates no new folder. For a dry run, use the full bracket with a 4.3 mm pilot as a second revision.
+
+```sh
+/usr/bin/python3 ribcut.py revise examples/bracket.step examples/trials examples/trials/full-03.step
+```
+
+On FreeCAD 1.1.3 the center wall changes from Face15 to Face18. Its depth remains 13 mm. The comparison shows about **8.68 mm³ removed**. The three targets stay at 4.1, 4.2 and 4.3 mm, so the diameter adjustments become −0.2, −0.1 and 0 mm.
+
+Read `previous_bore`, then check each candidate’s start, directed axis, dimensions and `options` against the new model in CAD. If `ambiguous` is true, compare **all** the candidates. A repeated rib or a mirrored part can make different bores look alike. Stop if you cannot identify the intended wall. Even a single candidate requires confirmation. Copy its `face` and `confirm` values into the following command in place of `N` and `CODE`.
+
+```sh
+/usr/bin/python3 ribcut.py revise examples/bracket.step examples/trials examples/trials/full-03.step demo/revision-B --face N --confirm CODE
+```
+
+The code belongs to that candidate and comparison. Review again if the source files, previous manifest or comparison change. Choose a fresh folder outside the old run. Keep the new STEP alongside your new trial set. The new manifest records its own source hash and links to the previous source and manifest under `revision`. The command never carries forward a full-part selection. Print and test the new coupons as a separate series before using `apply` with the new STEP and new trial folder.
+
+### What transfers
+
+- Manual mode keeps the target diameters in order and recalculates signed diameter or radius changes. Insert mode repeats the profile, compensation and step. The usual depth, stock, spacing and wall rules still apply.
+- A fixed cut keeps its width. Automatic adjustment and protected search restart at the **requested** width. Check the resulting cut again. Keep boxes translate by the bore’s `shift_mm` in model coordinates. Review their new corners carefully, especially when a rib moves independently of the bore. RibCut never rotates or reflects a box.
+- Recorded volume caps and any combined plate’s bed size and gap carry over. Older runs did not save `--max-retained`. If `options.max_retained` is null and you need that limit, use `generate` with the limit explicitly set.
+
+### How to read the comparison
+
+RibCut checks the previous source hash and resolves the old wall by geometry. It lists new walls with the same directed axis and either the same start or the same diameter and depth. Tolerances are 0.000001 mm for lengths and 0.00000001 per axis component. A reversed axis or a simultaneous move and size change can leave no match.
+
+At the previous cut width, RibCut aligns each candidate by translation and intersects the two blanks. `removed_mm3` and `added_mm3` include changes to the bore itself. `same_local_solid` means both volumes are within 0.000001 mm³ of zero. This check covers only that crop. A candidate without a comparable connected blank has no confirmation code. For a different orientation, unsupported comparison or new support location, inspect the new STEP and start a separate run with `generate`.
+
+The comparison reads the previous settings. It does not verify the old printed pieces or predict fit. Confirmation runs generation checks again and can still fail. An earlier trial set cannot be applied to a changed STEP.
+
 ## Apply a printed trial
 
 Keep the original STEP and the CLI trial folder together. After testing the coupons, use the number on your chosen specimen. For example, if trial **03** fits, run this from the RibCut directory with FreeCAD available.

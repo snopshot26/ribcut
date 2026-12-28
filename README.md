@@ -83,6 +83,8 @@ Open `chosen/full-03.step` and inspect the Ø4.3 mm bore in the full bracket. Th
 
 Use the same FreeCAD build as the trial run. Different triangulation can prevent verification. For desktop runs, save a source snapshot as shown below. [Replay checks and limits](USAGE.md#apply-a-printed-trial)
 
+**Changed the enclosure?** [Review the new revision](USAGE.md#repeat-trials-on-a-changed-step) before making fresh trials. Try `python3 ribcut.py revise examples/bracket.step examples/trials examples/trials/full-03.step`. The pilot has grown to 4.3 mm. Check the candidate wall and nearby material, then confirm your choice to repeat the same three diameters. Test the new coupons before applying a result to that revision.
+
 ## Use your own part
 
 1. Put [RibCut.FCMacro](RibCut.FCMacro) and [ribcut.py](ribcut.py) in the same FreeCAD macro directory. Open a standalone STEP solid.

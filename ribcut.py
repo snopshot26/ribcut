@@ -690,6 +690,10 @@ def check_labels(manifest):
     """Check each printed label against the recorded adjustment, in input order."""
     if not isinstance(manifest, dict) or type(manifest.get("schema")) is not int or manifest["schema"] != 1:
         raise ValueError("Expected a RibCut trial manifest")
+    if "max_retained_percent" in manifest:
+        limit = manifest["max_retained_percent"]
+        if not number(limit) or not 0 < limit <= 100 or "width_search" in manifest:
+            raise ValueError("Invalid maximum retained volume percentage")
     if "auto_width" in manifest:
         choice = manifest["auto_width"]
         if not isinstance(choice, dict):
@@ -978,7 +982,7 @@ def plan_details(prepared, profile, details):
 def generate(shape, face, output, width=24., deltas=None, mode=None,
              apply=None, source_hash=None, *, bed=None, gap=DEFAULT_GAP, snapshot=False,
              insert=None, insert_step=None, compensation=None, auto_width=False,
-             max_retained=None, keep_box=None, search_retained=None):
+             max_retained=None, keep_box=None, search_retained=None, _revision=None):
     """Export trials. A desktop output chooser may review copies and return None to cancel."""
     boxes = support_options(keep_box, search_retained, auto_width, max_retained)
     if max_retained is not None and (not number(max_retained) or not 0 < max_retained <= 100):
@@ -1002,12 +1006,15 @@ def generate(shape, face, output, width=24., deltas=None, mode=None,
         if max_retained is not None:
             retained = 100 * blank.Volume / details["source_volume_mm3"]
             check_retained(retained, max_retained)
+            details["max_retained_percent"] = max_retained
         if callable(output):
             output = output(shape.copy(), blank.copy(), plan_details(prepared, profile, details))
             if output is None:
                 return None
         data = dict(schema=1, freecad_version=".".join(App.Version()[:3]),
                     source_sha256=source_hash, **details, variants=[])
+        if _revision is not None:
+            data["revision"] = _revision
         if profile:
             data["insert"] = checked_insert(dict(profile, hole_type=kind))
         with new_run(output, data) as tmp:
@@ -1118,6 +1125,9 @@ def apply(source, trials, output, trial, *, expected_manifest_hash=None):
                     width_mm=width, input_mode=mode, input_deltas_mm=changes, **hole)
         if "auto_width" in record:
             data["auto_width"] = record["auto_width"]
+        if "max_retained_percent" in record:
+            check_retained(100 * blank.Volume / shape.Volume, record["max_retained_percent"])
+            data["max_retained_percent"] = record["max_retained_percent"]
         if boxes:
             data["keep_box_mm"] = boxes
             if "width_search" in record:
@@ -1171,6 +1181,113 @@ def apply(source, trials, output, trial, *, expected_manifest_hash=None):
                     raise ValueError(f"Trial {label} STL differs from the reconstructed coupon")
             data["full_part"] = dict(id=label, **export(full, tmp, "full-" + label))
         return data
+
+
+def revision_options(record, diameter, shift):
+    """Carry targets, not the changes relative to a possibly different pilot."""
+    search = record.get("width_search", {})
+    width = record.get("auto_width", search).get("requested_mm", record["width_mm"])
+    options = dict(width=width, auto_width="auto_width" in record,
+                   max_retained=record.get("max_retained_percent"),
+                   search_retained=search.get("limit_percent"))
+    if "keep_box_mm" in record:
+        options["keep_box"] = [[x+d for x, d in zip(box, shift*2)] for box in record["keep_box_mm"]]
+    if "insert" in record:
+        profile = record["insert"]
+        options.update(insert=profile["id"], insert_step=profile["step_mm"],
+                       compensation=profile["compensation_mm"])
+    else:
+        mode = record["input_mode"]
+        scale = 2 if mode == "radius" else 1
+        deltas = [round(v["diameter_mm"] - diameter, 12)/scale for v in record["variants"]]
+        options.update(mode=mode, deltas=",".join(map(str, deltas)))
+    if "plate" in record:
+        options.update(bed=record["plate"]["bed_mm"], gap=record["plate"]["gap_mm"])
+    return options
+
+
+def revision_candidates(shape, previous, blank, record):
+    """Compare local solids at the same width, translating only the bore start."""
+    for hole in candidates(shape):
+        if not matches(hole["axis"], previous["axis"], 1e-8):
+            continue
+        same_size = all(matches(hole[k], previous[k]) for k in ("diameter_mm", "depth_mm"))
+        if not same_size and not matches(hole["start_mm"], previous["start_mm"]):
+            continue
+        start = App.Vector(*hole["start_mm"])
+        shift = start - App.Vector(*previous["start_mm"])
+        options = revision_options(record, hole["diameter_mm"], list(shift))
+        item = dict(hole, shift_mm=list(shift), options=options)
+        try:
+            local = crop(shape.copy(), start, App.Vector(*hole["axis"]), record["width_mm"])
+        except Refusal as error:
+            item["refusal"] = str(error)
+        else:
+            local.translate(-shift)
+            common = local.common(blank)
+            if common.isNull() or not common.isValid():
+                raise ValueError("Cannot compare material around the bore")
+            removed = blank.Volume - common.Volume
+            added = local.Volume - common.Volume
+            if min(removed, added) < -1e-6:
+                raise ValueError("Inconsistent intersection volume around the bore")
+            item.update(removed_mm3=max(0., removed), added_mm3=max(0., added),
+                        same_local_solid=matches(removed, 0) and matches(added, 0))
+        yield item
+
+
+def revise(source, trials, step, output=None, *, face=None, confirm=None):
+    """Review another STEP revision or confirm one candidate for fresh trials."""
+    if sum(x is not None for x in (output, face, confirm)) not in (0, 3):
+        raise ValueError("Review first, then give a new folder, --face and its --confirm code together")
+    folder = Path(trials)
+    if output is not None and folder.resolve() in Path(output).resolve().parents:
+        raise ValueError("Choose a folder outside the previous trial run")
+    raw = (folder / "manifest.json").read_bytes()
+    record = json.loads(raw)
+    check_labels(record)
+    if any(item.get("id") != f"{i:02d}" for i, item in enumerate(record["variants"], 1)):
+        raise ValueError("Expected the original trial numbers in order")
+    original = read_step_snapshot(source)
+    old_hash = hashlib.sha256(original).hexdigest()
+    if old_hash != record.get("source_sha256"):
+        raise ValueError("Source STEP hash mismatch. Use the original STEP file or saved source.step")
+    updated = read_step_snapshot(step)
+    source_hash = hashlib.sha256(updated).hexdigest()
+    if source_hash == old_hash:
+        raise ValueError("Choose a changed STEP file for a new revision")
+    old = import_step_snapshot(original)
+    if not matches(record.get("source_volume_mm3"), old.Volume):
+        raise ValueError("Source volume does not match the trial run")
+    previous = resolve_bore(old, record)
+    width = record.get("width_mm")
+    if not number(width) or width <= 0:
+        raise ValueError("Invalid previous crop width")
+    blank = crop(old, App.Vector(*previous["start_mm"]), App.Vector(*previous["axis"]), width)
+    shape = import_step_snapshot(updated)
+    choices = list(revision_candidates(shape, previous, blank, record))
+    if not choices:
+        raise ValueError("No comparable bore. Inspect the new STEP and generate an independent trial set")
+    review = dict(previous_manifest_sha256=hashlib.sha256(raw).hexdigest(),
+                  previous_source_sha256=old_hash, source_sha256=source_hash,
+                  previous_bore=previous, comparison_width_mm=width,
+                  trial_diameters_mm=[v["diameter_mm"] for v in record["variants"]],
+                  ambiguous=len(choices) > 1, candidates=choices)
+    # Bind each confirmation to the complete comparison, including import order.
+    key = hashlib.sha256(json.dumps(review, sort_keys=True, allow_nan=False).encode()).digest()
+    for item in choices:
+        if "refusal" not in item:
+            item["confirm"] = hashlib.sha256(key + str(item["face"]).encode()).hexdigest()[:16]
+    if output is None:
+        review["next"] = ("Check the bore and supports in CAD. To make new coupons, repeat with a new "
+                          "folder, --face N and its --confirm code. Test fit again before apply.")
+        return review
+    for item in choices:
+        if type(face) is int and item["face"] == face and item.get("confirm") == confirm:
+            review["confirmed"] = item
+            del review["candidates"]
+            return generate(shape, face, output, source_hash=source_hash, _revision=review, **item["options"])
+    raise ValueError("Face or confirmation does not match. Review the current revision again")
 
 
 def sample(folder):
@@ -1229,6 +1346,13 @@ def main():
                      help="reject a crop above this percentage of source volume before resizing")
     gen.add_argument("--apply", type=int)
     gen.add_argument("--plate", action="store_true", help="include a 3MF plate of the trial coupons")
+    revision = sub.add_parser("revise", help="compare a changed STEP and confirm a bore for new trials")
+    revision.add_argument("source", help="original STEP or saved macro source.step")
+    revision.add_argument("trials", help="previous trial folder")
+    revision.add_argument("step", help="changed STEP")
+    revision.add_argument("output", nargs="?", help="new trial folder (omit for review)")
+    revision.add_argument("--face", type=int, help="reviewed face in the changed STEP")
+    revision.add_argument("--confirm", help="confirmation code for this candidate from review")
     replay = sub.add_parser("apply", help="apply a printed trial to its source STEP")
     replay.add_argument("step", help="original source STEP or saved macro source.step")
     replay.add_argument("trials", help="original trial folder")
@@ -1266,6 +1390,8 @@ def main():
                       keep_box=args.keep_box, search_retained=args.search_retained)
     elif args.command == "apply":
         result = apply(args.step, args.trials, args.output, args.trial)
+    elif args.command == "revise":
+        result = revise(args.source, args.trials, args.step, args.output, face=args.face, confirm=args.confirm)
     elif args.command == "plate":
         result = plate(args.trials, args.output, args.bed or DEFAULT_BED,
                        DEFAULT_GAP if args.gap is None else args.gap)
