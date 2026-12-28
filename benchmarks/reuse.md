@@ -31,6 +31,19 @@ E06 now pays for the nominal export before a resized variant fails. Temporary fi
 * Separate `plan` trials succeeded 40 times in 48 per build. The median reduction over five successful plans was 2.14% with a range from −7.37% to 46.55%. There is no consistent planning gain.
 * Linux 7.1.5 x86-64, Intel Core i7-9750H, 23 GiB RAM, FreeCAD 1.1.3, OCCT 7.9.2 and Python 3.14.8. Fresh processes pinned to logical CPU 2 on a shared host. The OS file cache was left warm. Other applications, functional checks and periods of memory pressure affected wall times. We kept every measured pair, including the slow planning run. Pair 0 was the designated warm-up. Pairs 1–8 alternate AB and BA for each operation and file. The driver ran without `--profile`, so zeros for the detailed internal phases mean those probes were off.
 
+## How much did the choice of parts matter?
+
+After the experiment, we left out each successful selection in turn and recomputed the total generation time for the other three in each pair. The original four-part comparison above remains the primary result. The [table checker](reuse.py) prints all four recalculations from the same eight pairs.
+
+| Omitted selection | Median reduction for the remaining three | Range, % | Faster pairs |
+| --- | ---: | ---: | ---: |
+| 047 | 25.10% | 19.72 to 28.47 | 8 of 8 |
+| 224 | 12.52% | −1.70 to 14.46 | 7 of 8 |
+| E01 | 26.12% | 22.32 to 29.01 | 8 of 8 |
+| E08 | 31.58% | 24.79 to 33.42 | 8 of 8 |
+
+Removing part 224 roughly halved the median reduction. One of those eight repeats got slower. Measure a representative batch before applying the four-part estimate to your own exports.
+
 ## Same parts, same checks
 
 We repeated the [first-wall selection](resize.md) on 228 pinned files. All 143 earlier successes and the seven recovered by the resize change exported again. The other 78 kept the same selection, status and reason. Each run checked that the source stayed unchanged, the manifest matched its files, the STL mesh was closed and each reopened STEP recovered the directed bore, depth and volume.

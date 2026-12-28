@@ -2,13 +2,13 @@
 
 **Print the mounting boss before committing to the whole enclosure.** Select an insert hole in FreeCAD. RibCut keeps the nearby base and ribs, then exports a set of small test pieces with different bore diameters.
 
-[**Rotate the models and download a trial**](https://snopshot26.github.io/ribcut/) · [**Download all three trials in one 3MF**](https://snopshot26.github.io/ribcut/bracket.3mf) · [FreeCAD bundle](https://github.com/snopshot26/ribcut/releases/latest) · [Setup](USAGE.md#freecad-desktop) · [Headless workflow](USAGE.md#command-line)
+[**Rotate the models and download a trial**](https://snopshot26.github.io/ribcut/) · [**Download all three trials in one 3MF**](https://snopshot26.github.io/ribcut/bracket.3mf) · [FreeCAD bundles](https://github.com/snopshot26/ribcut/releases) · [Changes and upgrade guide](CHANGELOG.md) · [Setup](USAGE.md#freecad-desktop) · [Headless workflow](USAGE.md#command-line)
 
 [![The source bracket and its 24 mm square cutout rotate together. Both have a hollow boss and a reinforcement on one side.](assets/coupon.gif)](https://snopshot26.github.io/ribcut/)
 
 ## Try it in FreeCAD
 
-1. Extract the [current source ZIP](https://github.com/snopshot26/ribcut/archive/refs/heads/main.zip) or a [FreeCAD bundle](https://github.com/snopshot26/ribcut/releases/latest) containing `benchmarks/enclosures/fetch.py`. The v0.7.0 bundle predates the preview and tray example. Point **Macro → Macros** at the folder containing `RibCut.FCMacro`. Open `examples/bracket.step` and select the inside curved wall of the central Ø4.2 mm bore.
+1. Extract `RibCut-FreeCAD.zip` for v0.8.0 from [Releases](https://github.com/snopshot26/ribcut/releases) or the [current source ZIP](https://github.com/snopshot26/ribcut/archive/refs/heads/main.zip) into a new folder. Follow the `USAGE.md` in that folder. The v0.7.0 bundle predates the preview and tray example. Point **Macro → Macros** at the folder containing `RibCut.FCMacro`. Open `examples/bracket.step` and select the inside curved wall of the central Ø4.2 mm bore.
 2. Run **RibCut.FCMacro**. Keep 24 mm, diameter changes `-0.1,0,0.1` and **Coupons only**. Enable **Save source.step for later apply** to keep a private copy of the whole solid.
 3. Check the rib and **22.43%** retained volume in the preview. Choose an output parent. In the new `RibCut` folder, open `02.step` to check the nominal coupon. [Replay a trial on the full solid](USAGE.md#freecad-desktop) with the selection cleared.
 
@@ -18,13 +18,13 @@
 
 [**See 228 real STEP files, including failures**](benchmarks/) · [Preview guide](USAGE.md#preview-the-crop-before-exporting) · [Current source with macro](https://github.com/snopshot26/ribcut/archive/refs/heads/main.zip)
 
-On 228 mostly small mechanical parts, the fixed 24 mm cut produced three verified trials on **91**. Adaptive width and indexed mesh export raised that to **143**. [Fixing the resize step](benchmarks/resize.md) brought it to **150**. Only **74** of those 228 parts met a 50% volume cap. Preview yours before spending time on a print.
+On 228 mostly small mechanical parts, v0.7.0 with a fixed 24 mm cut produced three verified trials on **91**. An earlier adaptive build with indexed mesh export raised that to **143**. [Fixing the resize step](benchmarks/resize.md) brought it to **150**. Only **74** of those 228 parts met a 50% volume cap. Preview yours before spending time on a print.
 
 For housings, [follow 20 protected cuts from preview to STEP and 3MF](benchmarks/enclosures/ROUNDTRIP.md). A coupon can be usable even when a full part cannot be verified.
 
 On four successful unprotected jobs, [reusing mesh work](benchmarks/reuse.md) cut their combined generation time by a median **24.14%** over eight paired runs. Most of the gain came from one part. A volume rejection got slower. Protected cuts use a separate path.
 
-From the current checkout, [set up FreeCAD](USAGE.md#command-line) and check the face number with `inspect`. For the included bracket on FreeCAD 1.1.3, try the following.
+From the extracted folder, [set up FreeCAD](USAGE.md#command-line) and check the face number with `inspect`. For the included bracket on FreeCAD 1.1.3, try the following.
 
 ```sh
 python3 ribcut.py plan examples/bracket.step --face 15 --auto-width
@@ -54,7 +54,7 @@ python3 ribcut.py fit examples/trials examples/fit-synthetic.csv
 
 For your own trial, start with [fit-log.csv](fit-log.csv) and follow the [measurement protocol](FIELD-TEST.md). Match each build and diameter to its own full part. The report separates false accepts from false rejects and identifies missing observations. No physical print results are included.
 
-To compare a plain hole gauge with the coupon, [plan the series](FIELD-TEST.md) before printing. Try the included synthetic control. Look for the 4.3 mm false accept in build 2 and the missing full part in build 3.
+To compare a plain hole gauge with the coupon, [plan the series](FIELD-TEST.md) before printing. Try the included synthetic control. Look for the 4.3 mm false accept in build 2 and the missing full part in build 3. Expect exit 1.
 
 ```sh
 python3 gauge.py examples/trials examples/series-synthetic.csv examples/fit-gap-synthetic.csv examples/gauge-synthetic.csv

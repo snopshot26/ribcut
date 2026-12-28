@@ -111,6 +111,11 @@ def report(records):
         if op == "generate":
             print("Paired reductions:", ", ".join(f"{p:.3f}%" for p in effect))
             print("Improved sums:", sum(p > 0 for p in effect), "/ 8")
+            # Post hoc sensitivity only. Keep all eight matched repeats.
+            for omitted in sorted({r["case"] for r in ok}):
+                rest = [r for r in ok if r["case"] != omitted]
+                reductions = summarize(rest, "excluding " + omitted)
+                print("Improved sums:", sum(p > 0 for p in reductions), "/ 8")
             summarize(ok, op + " ok", "bytes")
         for metric in ("cpu_ms", "operation_ms", "rss_kib"):
             summarize(ok, op + " ok", metric)
