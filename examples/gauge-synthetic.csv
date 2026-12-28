@@ -1,0 +1,9 @@
+series,build,code,trial,nominal_mm,bed_position,measured_bore_mm,measured_wall_mm,depth_mm,resolution_mm,seat_offset_mm,tilt_deg,crack,verdict,notes
+synthetic,1,A03,01,4.1,back left,4.05,7.8,13,0.01,0.4,0.5,yes,fail,synthetic example
+synthetic,1,T71,03,4.3,back right,4.25,7.8,13,0.01,0.01,0.5,no,pass,synthetic example
+synthetic,2,J35,01,4.1,back center,4.05,7.8,13,0.01,0.4,0.5,yes,fail,synthetic example
+synthetic,2,N38,02,4.2,back right,4.15,7.8,13,0.01,0.01,0.5,no,pass,synthetic example
+synthetic,2,M82,03,4.3,back left,4.25,7.8,13,0.01,0.01,0.5,yes,fail,synthetic crack
+synthetic,3,U83,01,4.1,back right,4.05,7.8,13,0.01,0.4,0.5,yes,fail,synthetic example
+synthetic,3,E91,02,4.2,back left,4.15,7.8,13,0.01,0.01,,no,inconclusive,"synthetic example, tilt unreadable"
+synthetic,3,U65,03,4.3,back center,4.25,7.8,13,0.01,0.01,0.5,no,pass,synthetic example

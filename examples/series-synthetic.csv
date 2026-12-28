@@ -1,0 +1,2 @@
+series,builds,manifest_sha256,insert_lot,printer,material_batch,orientation,slicer_profile,gauge_design,method,acceptance
+synthetic,1 2 3,89c2629f5a2f16b53b84e8376febf8451f64b2d8a6aa43054b224b03c10029c6,mock M3 lot A,P1,PLA batch A,bore +Z,profile A,plain block 20x20x16 mm blind depth 13 mm,procedure A - cool 1 h then pin gauge and depth probe,"no crack or raised rim, absolute offset <= 0.1 mm and tilt <= 1 deg, unclear readings inconclusive, decline ties"
