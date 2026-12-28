@@ -7,7 +7,7 @@ Compare insert fit in a cutout of the actual part. The included example is a 64 
 1. Put `RibCut.FCMacro` and `ribcut.py` together in your FreeCAD macro directory. Open a single STEP solid such as `examples/bracket.step` as a standalone object at the document root.
 2. Select the **inside curved wall** of the center hole. Choose Macro → Macros, select RibCut and execute it.
 3. Check the nominal diameter in the dialog title, enter the square width in mm, choose diameter or radius and enter signed changes separated by commas.
-4. Choose **Coupons only** for your first run. To print them together, check **STEP + STL + 3MF plate** and set your usable bed width, depth and gap.
+4. Choose **Coupons only** for your first run. Enable **Adjust width for stock and connectivity** to try other sizes when needed. Check the saved width before printing. To print them together, check **STEP + STL + 3MF plate** and set your usable bed width, depth and gap.
 5. To apply a trial later, check **Save source.step for later apply**. This is off by default. It saves the **complete selected solid** in the trial folder, so check what you share. Choose a parent directory. The macro works on a copy and creates a new `RibCut` folder there, adding a number if necessary.
 6. After testing, **clear the selection** and run RibCut again. Choose the saved trial folder, select the trial number and choose a parent directory. Open the full STEP in the new `RibCut-adjusted` folder to check the result. This uses the saved solid, so edits made in FreeCAD since the trial run are excluded.
 
@@ -44,6 +44,35 @@ Inspect lists cylindrical walls with one-based face numbers, axis, starting poin
 
 Both commands make the same three diameters. Trial 01 is Ø4.1 mm, 02 is Ø4.2 mm and 03 is Ø4.3 mm. The second command also creates `full-03.step` and `full-03.stl` as an example selection. No physical fit result is implied. Use a fresh output directory for each run. The tests skip CAD cases when FreeCAD is missing.
 
+### Preview the crop before exporting
+
+Use `plan` after `inspect` to see how much of the part a coupon would keep. Use the same face and trial options as `generate`, omitting the output folder and export options.
+
+```sh
+/usr/bin/python3 ribcut.py plan examples/bracket.step --face 15 --width 24 --auto-width
+/usr/bin/python3 ribcut.py plan examples/bracket.step --face 15 --width 12 --insert cnc-m3x5.7
+```
+
+The first command reports a blind Ø4.2 mm bore, trial diameters of 4.1, 4.2 and 4.3 mm, and about **22.4%** retained. The JSON field `retained_percent` is 100 × `blank_volume_mm3` / `source_volume_mm3`, measured before resizing. A value near 100% means a trial could use almost the whole solid. This percentage cannot predict filament use or printing time. Compare `width_mm` and, with `--auto-width`, the attempted widths and reason below.
+
+`plan` checks the selected bore, radial stock, crop connectivity and any insert depth requirement. It prints JSON without creating a trial folder, meshes or a replay manifest. Errors stop the command with a nonzero exit status. **A successful preview does not guarantee generation or fit.** Read `checked` and `unchecked` in the result. Resizing, final insert walls, mesh integrity and printer fit remain unverified. For inserts, `insert.wall_checked` stays false until generation checks the resized parts. Repeat the options with `generate` to make the trials.
+
+For automated exports, add `--max-retained 50` to `generate` to reject a blank that keeps more than half the source volume. The Python option is `max_retained=50`. This optional limit accepts percentages above 0 and up to 100. It applies after width selection, before resizing or creating output files. It never silently trades away nearby supports to meet the limit. Use `plan` to review another width if necessary.
+
+### Adapt the crop width
+
+By default the CLI and macro use a fixed width. To let the CLI adjust it, add `--auto-width` to `plan` or `generate`. The Python equivalents are `plan(shape, face, auto_width=True)` and `generate(shape, face, output, auto_width=True)`.
+
+```sh
+/usr/bin/python3 ribcut.py generate examples/bracket.step demo/adaptive --face 15 --width 24 --auto-width --plate
+```
+
+RibCut tries the preferred width (default 24 mm) first. If it is too narrow for the largest required stock or insert wall, RibCut begins 0.02 mm above that limit. The crop stays centered on the selected bore and aligned with its axis.
+
+If the intersection splits into multiple solids, RibCut tries narrower squares in eighths of the starting width down to the limit plus 0.02 mm. If those fail, it tries 1.25, 1.5 and 2 times the starting width. The first connected crop wins. The search tries at most 12 distinct widths and can miss a usable width between attempts. RibCut never keeps just one fragment of a split crop. Other failures, including insufficient stock, unsupported holes, insert wall and bed errors, still stop the run.
+
+Check the resulting reinforcement and footprint before printing. A wider cut can include the entire part. The manifest gives the chosen `width_mm`, the preference in `auto_width.requested_mm`, and each tested width in `auto_width.attempted_mm`. The `reason` is `requested`, `expanded` for a small starting size, or `disconnected` after a split. Standalone `plate` preserves this record. `apply` uses the chosen width directly and checks the saved coupon as usual.
+
 ## Size a heat-set insert
 
 Use `python3 ribcut.py inserts` to list supported parts without FreeCAD. Match the exact insert to the [CNC Kitchen dimensional guide, page 2](https://cnckitchen.com/s/CNCKitchen_Heat-Set-Insert-Dimensions-and-Design-Guidelines.pdf#page=2). Inserts with the same thread can require different holes. All dimensions below are in mm.
@@ -56,7 +85,7 @@ Use `python3 ribcut.py inserts` to list supported parts without FreeCAD. Match t
 
 RibCut requires at least L of straight wall for a through hole and L + 1 mm for a blind hole. A conical drill point adds no usable straight depth.
 
-With `--insert`, RibCut checks the **entire straight depth** of each resized full part and coupon, even if you export only coupons. Its conservative rule requires uninterrupted material from the trial bore to an outside radius of **max(D1, largest compensated trial diameter) / 2 + W**. For the default M3 trials this is 4.6 / 2 + 1.6 = 3.9 mm. The crop must therefore be at least 7.8 mm wide and the part must contain that ring on every side. A slot, cavity or thin spot can fail the check even beyond the insert length. Widen the crop for a coupon failure. For a full-part failure, inspect the surrounding geometry in CAD.
+With `generate --insert`, RibCut checks the **entire straight depth** of each resized full part and coupon, even if you export only coupons. Its conservative rule requires uninterrupted material from the trial bore to an outside radius of **max(D1, largest compensated trial diameter) / 2 + W**. For the default M3 trials this is 4.6 / 2 + 1.6 = 3.9 mm. The crop must therefore be at least 7.8 mm wide and the part must contain that ring on every side. A slot, cavity or thin spot can fail the check even beyond the insert length. Widen the crop for a coupon failure. For a full-part failure, inspect the surrounding geometry in CAD.
 
 RibCut subtracts the resized solid from that required ring and rejects any remaining solid. This check is subject to CAD kernel tolerances and excludes the drill point and material below the bore. The separate 0.4 mm radial stock guard protects the resize operation in all modes. Neither check establishes printed wall thickness, fit or strength.
 

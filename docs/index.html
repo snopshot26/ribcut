@@ -16,7 +16,7 @@ button:hover,a:hover{color:var(--teal);background-color:#edf5f1}
 header{border-bottom:1px solid var(--line)}
 nav,.brand,.downloads,.controls,.bar,footer{display:flex;align-items:center}
 nav{height:72px;gap:26px;font-size:14px}
-nav a{text-decoration:none}
+nav a{text-decoration:none;display:flex;align-items:center;min-height:44px}
 .brand{font-size:24px;font-weight:720;letter-spacing:-1px;margin-right:auto;gap:12px}
 .mark{width:31px;height:28px;background:linear-gradient(90deg,var(--teal) 22%,transparent 22% 37%,var(--teal) 37% 60%,transparent 60% 75%,#d55d28 75%);transform:skew(-17deg)}
 .brand small{font:12px var(--mono);letter-spacing:0;border-left:1px solid var(--line);padding-left:14px;color:var(--muted)}
@@ -25,22 +25,25 @@ p{margin:0;color:var(--muted)}
 .intro{font-size:16px;margin-bottom:26px}
 .workbench{display:grid;grid-template-columns:1fr 374px;border:1px solid #c7d2cd;border-radius:14px;overflow:hidden;box-shadow:0 6px 14px #29493b07;background:white}
 .stage{position:relative;isolation:isolate;background:radial-gradient(#8fa9a644 .85px,transparent .95px) center / 18px 18px,radial-gradient(ellipse,#f9fcf8,#e9efec);overflow:hidden}
-canvas{position:absolute;inset:0;touch-action:none;cursor:grab;width:100%;height:100%;filter:drop-shadow(1px 13px 10px #1b383524)}
+canvas{position:absolute;inset:0;touch-action:pan-y pinch-zoom;cursor:grab;width:100%;height:100%;filter:drop-shadow(1px 13px 10px #1b383524)}
 canvas:active{cursor:grabbing}
 canvas:focus-visible{outline-offset:-4px}
 .bar,.controls{position:absolute;left:22px;right:22px;justify-content:space-between;gap:10px;pointer-events:none}
 .bar{top:20px;font:12px var(--mono);color:#395650}
 .bar span{display:flex;gap:8px;align-items:center}
 .bar span:before{content:"";width:8px;height:8px;background:var(--teal)}
+.touch{display:none;font:12px system-ui,sans-serif}
+@media(pointer:coarse){.mouse{display:none}.touch{display:block}}
 .controls{bottom:20px}
 .group{display:flex;border:1px solid #c8d6d2;border-radius:7px;background:white;pointer-events:auto;box-shadow:0 2px 3px #21463909}
-.group button{background:transparent;font-size:13px;font-weight:550;padding:8px 14px;border-radius:6px}
+.group button{background:transparent;font-size:13px;font-weight:550;min-width:44px;min-height:44px;padding:8px 14px;border-radius:6px}
 .group button:hover,.group button[aria-pressed=true]{background:#dcece5;color:#005647}
-.group.zoom button{width:39px;font:20px/20px system-ui;padding:8px}
+.group.zoom button{font:20px/20px system-ui;padding:8px}
 aside{padding:26px;border-left:1px solid var(--line)}
 h2{font-size:20px;font-weight:640;letter-spacing:-.03em;margin:0 0 14px}
 .row{display:grid;grid-template-columns:1fr 26% 30%;width:100%;align-items:center;text-align:right;padding:12px 14px;font:14px var(--mono);border-radius:7px;box-shadow:inset 0 0 0 1px #e0e7e2;margin-bottom:6px}
 .row span:first-child{text-align:left;font:550 14px system-ui}
+button.row{min-height:44px}
 button.row span:first-child:before{content:"";display:inline-block;width:11px;height:11px;border:1px solid #9baeaa;border-radius:50%;vertical-align:-1px;margin-right:10px}
 .row[aria-pressed=true]{background:#e4f3ec;color:#005447;box-shadow:inset 0 0 0 1.5px var(--teal)}
 .row[aria-pressed=true] span:first-child:before{border-color:var(--teal);background:var(--teal);box-shadow:inset 0 0 0 2px #e4f3ec}
@@ -48,14 +51,14 @@ button.row span:first-child:before{content:"";display:inline-block;width:11px;he
 dl{border-top:1px solid var(--line);padding-top:16px;margin:21px 0;display:grid;grid-template-columns:auto 1fr;gap:10px;font-size:14px;color:var(--muted)}
 dd{margin:0;text-align:right;font:14px/1.5 var(--mono);color:var(--ink)}
 .downloads{gap:10px}
-.downloads a{flex:1;text-decoration:none;text-align:center;background:var(--teal);border-radius:7px;color:white;padding:12px 5px;font-size:14px}
+.downloads a{flex:1;text-decoration:none;text-align:center;background:var(--teal);border-radius:7px;color:white;padding:12px 5px;font-size:14px;min-height:44px}
 .downloads a:hover{background:#00453c}
 .downloads a:before{content:"↓";padding-right:8px}
 .note{font-size:13px;margin-top:15px}
 .plate{display:flex;align-items:center;flex-wrap:wrap;gap:12px 22px;padding:18px 22px;margin-top:16px;border-radius:12px;border:1px solid #c7d2cd;background:#edf5f1}
 .plate p{flex:1 1 330px;font-size:14px}
 .plate b{display:block;color:var(--ink);font-size:16px;margin-bottom:3px}
-.plate a{font-size:14px}
+.plate a{font-size:14px;display:flex;align-items:center;min-height:44px}
 .plate a:last-child{background:var(--teal);border-radius:7px;color:white;padding:11px 16px;text-decoration:none}
 .plate a:last-child:hover{background:#00453c}
 section.guide{margin:38px 0}
@@ -73,13 +76,19 @@ aside{border:0;border-top:1px solid var(--line);padding:20px}
 .bar{top:14px;font-size:11px}
 .controls{bottom:13px}
 .group button{padding:9px 10px}
-.group.zoom button{width:34px}
 ol{grid-template-columns:1fr;gap:20px}
 .brand small{display:none}
 nav{gap:15px;height:60px;font-size:13px}
 h1{margin-top:24px}.intro{font-size:15px;margin-bottom:18px}
 }
-@media(max-width:380px){.bar small{display:none}.row{padding-inline:8px}.group button{padding-inline:7px}aside{padding:14px}.downloads a{font-size:12px}}
+@media(max-width:380px){
+.bar .mouse{display:none}
+.controls{left:7px;right:7px;gap:4px}
+.group button{padding-inline:4px}
+.row{padding-inline:8px}aside{padding:14px}.downloads a{font-size:12px}
+.plate{padding:16px;gap:8px}
+.plate a:last-child{padding-inline:10px;margin-left:auto}
+}
 </style>
 <header><nav>
 <div class="brand"><i class="mark"></i>RibCut <small>FreeCAD macro</small></div>
@@ -92,9 +101,9 @@ h1{margin-top:24px}.intro{font-size:15px;margin-bottom:18px}
 <div class="workbench">
 <div class="stage">
 <canvas tabindex="0" aria-label="3D model. Drag or use arrow keys to rotate. Use plus and minus to zoom or Home to reset."></canvas>
-<div class="bar"><span id="file"></span><small>Drag to rotate · Scroll to zoom</small></div>
+<div class="bar"><span id="file" role="status"></span><small class="mouse">Drag to rotate · Scroll to zoom</small><small class="touch">Swipe ↔ to rotate</small></div>
 <div class="controls">
-<div class="group" id="angles">
+<div class="group" id="angles" role="group" aria-label="View angle">
 <button>Iso</button><button>Top</button><button>Front</button>
 </div>
 <div class="group zoom">
@@ -105,7 +114,7 @@ h1{margin-top:24px}.intro{font-size:15px;margin-bottom:18px}
 <aside>
 <h2>Ribbed bracket</h2>
 <div class="row legend"><span>Model</span><span>Ø mm</span><span>Δ mm</span></div>
-<div id="variants"></div>
+<div id="variants" role="group" aria-label="Choose a model"></div>
 <dl aria-live="polite">
 <dt>Dimensions</dt><dd id="size"></dd>
 <dt>Bore depth</dt><dd>13 mm</dd>
@@ -126,7 +135,7 @@ h1{margin-top:24px}.intro{font-size:15px;margin-bottom:18px}
 <h2>Try it in FreeCAD</h2>
 <ol>
 <li><strong>Install the macro</strong>Unpack the <a href="https://github.com/snopshot26/ribcut/releases/latest/download/RibCut-FreeCAD.zip">FreeCAD bundle</a>. Copy RibCut.FCMacro and ribcut.py into the same macro folder.</li>
-<li><strong>Cut a test section</strong>Open the source STEP. Select the inner wall of the center bore and run RibCut. Set width to 24 mm and diameter changes to −0.1, 0, +0.1 mm.</li>
+<li><strong>Cut a test section</strong>Open the source STEP. Select the inner wall of the center bore and run RibCut. Use 24 mm and diameter changes of −0.1, 0, +0.1 mm. For other parts, “Adjust width for stock and connectivity” can resize the crop. Check the saved width before printing.</li>
 <li><strong>Check the fit</strong>Choose Coupons only, then enable the 3MF plate. Print each trial in the planned orientation and material. Run again with the chosen trial and verify fit on the full part.</li>
 </ol>
 <a href="https://github.com/snopshot26/ribcut/blob/main/USAGE.md">Read the setup guide and geometry limits ↗</a>
@@ -166,6 +175,7 @@ async function load(part){
 }
 async function choose(part){
   active = part;
+  if(!part.mesh) ctx.clearRect(0,0,canvas.width,canvas.height);
   zoom = 1;
   [...$('variants').children].forEach((b,i) => b.setAttribute('aria-pressed',parts[i]===part));
   $('file').textContent = part.label + ' / ' + part.stl.path.split('/').pop();
@@ -178,6 +188,7 @@ async function choose(part){
       $(ext).href = file.url || 'https://raw.githubusercontent.com/snopshot26/ribcut/main/examples/'+file.path;
       $(ext).download = file.path.split('/').pop();
       $(ext).textContent = 'Download ' + ext.toUpperCase();
+      $(ext).setAttribute('aria-label',$(ext).textContent+' for '+part.label);
     }
   }
   links();
@@ -194,6 +205,8 @@ for(const part of parts){
   const b=document.createElement('button');
   b.className='row';
   const change=part.delta==null?'—':(part.delta>0?'+':'')+part.delta.toFixed(2);
+  const adjustment=part.delta==null?'':', diameter change '+change+' mm';
+  b.setAttribute('aria-label',part.label+', bore diameter '+part.diameter.toFixed(2)+' mm'+adjustment);
   for(const value of [part.label,part.diameter.toFixed(2),change]){
     const span=document.createElement('span');
     span.textContent=value;
@@ -335,15 +348,20 @@ canvas.onpointerdown=e=>{
 };
 canvas.onpointermove=e=>{
   if(drag?.pointerId!==e.pointerId) return;
-  orient(yaw-(e.clientX-drag.clientX)*.009,pitch+(e.clientY-drag.clientY)*.009);
+  const dx=e.clientX-drag.clientX,dy=e.clientY-drag.clientY;
+  // Let a vertical swipe scroll without tilting the model before pointercancel.
+  if(e.pointerType==='touch' && drag.type==='pointerdown' && Math.abs(dx)<Math.max(6,Math.abs(dy))) return;
+  orient(yaw-dx*.009,pitch+dy*.009);
   drag=e;
 };
 canvas.onlostpointercapture=()=>{drag=null;draw()};
 canvas.addEventListener('wheel',e=>{
+  if(e.ctrlKey || e.metaKey) return;
   e.preventDefault();
   magnify(Math.exp(-Math.sign(e.deltaY)*.1));
 },{passive:false});
 canvas.onkeydown=e=>{
+  if(e.ctrlKey || e.metaKey || e.altKey) return;
   switch(e.key){
     case 'ArrowLeft': orient(yaw+.15,pitch); break;
     case 'ArrowRight': orient(yaw-.15,pitch); break;

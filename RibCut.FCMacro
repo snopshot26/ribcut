@@ -14,6 +14,9 @@ def export_options(parent, title, engine):
     dialog = Qt.QDialog(parent)
     dialog.setWindowTitle(title)
     form = Qt.QFormLayout(dialog)
+    adapt = Qt.QCheckBox("Adjust width for stock and connectivity")
+    form.addRow(adapt)
+    form.addRow(Qt.QLabel("May shrink the crop or include the entire solid."))
     enabled = Qt.QCheckBox("STEP + STL + 3MF plate")
     form.addRow(enabled)
     values = []
@@ -38,7 +41,7 @@ def export_options(parent, title, engine):
     execute = dialog.exec if hasattr(dialog, "exec") else dialog.exec_
     if execute() != Qt.QDialog.Accepted:
         return None
-    settings = dict(snapshot=snapshot.isChecked())
+    settings = dict(snapshot=snapshot.isChecked(), auto_width=adapt.isChecked())
     if enabled.isChecked():
         x, y, gap = (spin.value() for spin in values)
         settings.update(bed=(x, y), gap=gap)
@@ -129,9 +132,11 @@ def run():
     if not folder:
         return
     output = new_folder(folder, "RibCut")
-    engine.generate(shape, index, output, width, deltas, mode, options.index(choice) or None,
-                    **settings)
+    data = engine.generate(shape, index, output, width, deltas, mode, options.index(choice) or None,
+                           **settings)
     message = f"Saved {len(changes)} trials and manifest in {output}"
+    if settings["auto_width"]:
+        message += f"\nCrop width {data['width_mm']:g} mm (requested {width:g} mm)."
     if "bed" in settings:
         message += "\nIncludes plate.3mf."
     if settings["snapshot"]:

@@ -6,6 +6,21 @@
 
 [![The source bracket and its 24 mm square cutout rotate together. Both have a hollow boss and a reinforcement on one side.](assets/coupon.gif)](https://snopshot26.github.io/ribcut/)
 
+## Check the cut before committing to three prints
+
+[**See 228 real STEP files, including failures**](benchmarks/) · [Preview guide](USAGE.md#preview-the-crop-before-exporting) · [Current source with macro](https://github.com/snopshot26/ribcut/archive/refs/heads/main.zip)
+
+The fixed 24 mm cut produced three verified trials on **91 of 228** parts. Adaptive width and indexed mesh export raised that to **143**. The sample is mostly washers. On 47 successful models the crop kept essentially the entire part, so a successful export alone can still be a poor use of a printer.
+
+From the current checkout, [set up FreeCAD](USAGE.md#command-line) and check the face number with `inspect`. For the included bracket on FreeCAD 1.1.3, try the following.
+
+```sh
+python3 ribcut.py plan examples/bracket.step --face 15 --auto-width
+python3 ribcut.py generate examples/bracket.step trials --face 15 --auto-width --max-retained 50 --plate
+```
+
+The preview keeps **22.4% of the bracket's solid volume**. The second command stops before resizing if the chosen crop keeps more than half. In the macro, enable **Adjust width for stock and connectivity** to let RibCut retry a split crop. Review the chosen width and surrounding ribs before printing.
+
 ## Choose a pilot hole for a specific insert
 
 Run `python3 ribcut.py inserts` to see the supported CNC Kitchen M2 × 3, M3 × 5.7 and M4 × 8.1 parts. Match the exact variant to the [manufacturer’s dimensions](https://cnckitchen.com/s/CNCKitchen_Heat-Set-Insert-Dimensions-and-Design-Guidelines.pdf#page=2). Check the face number with `inspect` before generating trials with FreeCAD.

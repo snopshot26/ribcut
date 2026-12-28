@@ -15,6 +15,7 @@ from zipfile import ZIP_DEFLATED, ZipFile, ZipInfo
 
 
 RADIAL_STOCK = 0.4
+WIDTH_FACTORS = (.875, .75, .625, .5, .375, .25, .125, 0., 1.25, 1.5, 2.)
 DEFAULT_BED = (220., 220.)
 DEFAULT_GAP = 5.
 SOURCE_STEP = "source.step"
@@ -91,7 +92,7 @@ def settings(deltas, mode, width):
         raise ValueError("Supply 1 to 20 finite adjustments")
     if len(set(values)) != len(values):
         raise ValueError("Duplicate adjustment")
-    if not isfinite(width) or width <= 0:
+    if not number(width) or width <= 0:
         raise ValueError("Width must be positive")
     return values
 
@@ -249,17 +250,65 @@ def enough_wall(shape, start, axis, length, radius, outer, wall=None):
     return point, "through" if openings == 2 else "blind"
 
 
+class DisconnectedCrop(ValueError):
+    """Only a valid multi-solid intersection is eligible for a width retry."""
+
+
 def crop(shape, start, axis, width):
     side = App.Vector(1, 0, 0) if abs(axis.x) < 0.9 else App.Vector(0, 1, 0)
     other = axis.cross(side)
     other.normalize()
     side = other.cross(axis)
-    depth = shape.BoundBox.DiagonalLength + 1
+    bounds = shape.BoundBox
+    depth = bounds.DiagonalLength + 1
+    # The projected extent of the whole bounding box is conservative even
+    # for an oblique bore. Leave touching cases to the normal intersection.
+    offset = bounds.Center - start
+    def extent(d):
+        return abs(offset.dot(d)) + (abs(d.x)*bounds.XLength + abs(d.y)*bounds.YLength
+                                     + abs(d.z)*bounds.ZLength)/2
+
+    if (extent(side) < width/2 - 1e-6 and extent(other) < width/2 - 1e-6
+            and extent(axis) < depth - 1e-6):
+        return valid(shape)
     center = start - axis * depth
     corners = [center + (side*x + other*y)*(width/2)
                for x, y in ((-1, -1), (1, -1), (1, 1), (-1, 1))]
     prism = Part.Face(Part.makePolygon(corners + corners[:1])).extrude(axis*(2*depth))
-    return valid(shape.common(prism))
+    result = shape.common(prism)
+    if not result.isNull() and len(result.Solids) > 1 and result.isValid():
+        raise DisconnectedCrop("Expected one valid connected solid. Try a different width or --auto-width")
+    return valid(result)
+
+
+def width_candidates(width, outer, insert):
+    """Keep the preferred width when safe, then try smaller cuts before wider ones."""
+    wall = 2*checked_insert(insert)["wall_outer_radius_mm"] if insert else 0.
+    # The stock test is strict. Give new cuts 0.01 mm extra on each side.
+    minimum = max(2*outer, wall) + .02
+    first = width if width > 2*outer and width >= wall else minimum
+    attempted = []
+    for candidate in [first] + [max(minimum, round(first*f, 12)) for f in WIDTH_FACTORS]:
+        if candidate in attempted or not isfinite(candidate):
+            continue
+        attempted.append(candidate)
+    return attempted
+
+
+def adaptive_crop(shape, start, axis, width, outer, insert):
+    attempted = []
+    for candidate in width_candidates(width, outer, insert):
+        attempted.append(candidate)
+        try:
+            blank = crop(shape, start, axis, candidate)
+        except DisconnectedCrop:
+            continue
+        reason = "requested" if candidate == width else "expanded"
+        if len(attempted) > 1:
+            reason = "disconnected"
+        return blank, dict(requested_mm=width, attempted_mm=attempted, reason=reason)
+    tried = ", ".join(f"{w:g}" for w in attempted)
+    raise ValueError(f"No connected crop at attempted widths (mm) {tried}. Try a different --width")
 
 
 def resize(shape, start, axis, length, radius, new, point=None):
@@ -464,6 +513,21 @@ def check_labels(manifest):
     """Check each printed label against the recorded adjustment, in input order."""
     if not isinstance(manifest, dict) or type(manifest.get("schema")) is not int or manifest["schema"] != 1:
         raise ValueError("Expected a RibCut trial manifest")
+    if "auto_width" in manifest:
+        choice = manifest["auto_width"]
+        if not isinstance(choice, dict):
+            raise ValueError("Invalid automatic width settings")
+        requested = choice.get("requested_mm")
+        attempts = choice.get("attempted_mm")
+        width = manifest.get("width_mm")
+        if (not number(requested) or requested <= 0 or not number(width)
+                or not isinstance(attempts, list) or not 1 <= len(attempts) <= len(WIDTH_FACTORS)+1
+                or not all(number(w) and w > 0 for w in attempts)
+                or attempts[0] < requested or attempts[-1] != width or len(set(attempts)) != len(attempts)):
+            raise ValueError("Inconsistent automatic width settings")
+        reason = "requested" if requested == width else "expanded"
+        if choice.get("reason") != ("disconnected" if len(attempts) > 1 else reason):
+            raise ValueError("Inconsistent automatic width reason")
     nominal = manifest.get("diameter_mm")
     changes = manifest.get("input_deltas_mm")
     variants = manifest.get("variants")
@@ -498,6 +562,11 @@ def check_labels(manifest):
         if (mode != "diameter" or saved != dict(expected, hole_type=kind)
                 or not matches(diameters, expected["trial_diameters_mm"], 1e-9)):
             raise ValueError("Insert profile does not match trial settings")
+    if "auto_width" in manifest:
+        outer = max(nominal, *diameters)/2 + RADIAL_STOCK
+        sequence = width_candidates(requested, outer, manifest.get("insert"))
+        if attempts != sequence[:len(attempts)]:
+            raise ValueError("Inconsistent automatic width sequence")
 
 
 def plate(trials, output, bed=DEFAULT_BED, gap=DEFAULT_GAP):
@@ -509,6 +578,8 @@ def plate(trials, output, bed=DEFAULT_BED, gap=DEFAULT_GAP):
     data = dict(schema=1, trials_manifest_sha256=hashlib.sha256(raw).hexdigest())
     if "insert" in manifest:
         data["insert"] = manifest["insert"]
+    if "auto_width" in manifest:
+        data.update(auto_width=manifest["auto_width"], width_mm=manifest["width_mm"])
     with new_run(output, data) as tmp:
         data["plate"] = write_plate(source, tmp, manifest["variants"], bed, gap)
     return data
@@ -525,8 +596,9 @@ def export(shape, folder, name):
     if 2.0 ** (frexp(magnitude)[1] - 24) > 0.005:
         raise ValueError("STL precision exceeds 0.005 mm. Move the model closer to the origin.")
     shape.exportStep(str(step))
-    points, triangles = shape.tessellate(0.005)
-    mesh = Mesh.Mesh([[points[i] for i in triangle] for triangle in triangles])
+    # FreeCAD accepts indexed vertices directly. Avoid expanding every
+    # triangle into a Python list and welding its vertices a second time.
+    mesh = Mesh.Mesh(shape.tessellate(0.005))
     if not mesh.isSolid():
         raise ValueError("Open mesh, refusing export")
     mesh.write(str(stl))
@@ -540,7 +612,7 @@ def selected_wall(shape, face):
     return shape.Faces[face-1]
 
 
-def prepare(shape, face, width, values):
+def prepare(shape, face, width, values, *, auto_width=False, insert=None):
     """Check the stock needed for the entire trial range before either export."""
     wall = selected_wall(shape, face)
     start, axis, length, radius = bore(wall)
@@ -550,11 +622,16 @@ def prepare(shape, face, width, values):
     ):
         raise ValueError("Use diameter changes and trial spacing of at least 0.01 mm")
     outer = max(radius, *radii) + RADIAL_STOCK
-    if min(radii) < 0.1 or width <= 2*outer:
+    if min(radii) < 0.1 or (not auto_width and width <= 2*outer):
         raise ValueError("Bore too small or crop too narrow")
     point, kind = enough_wall(shape, start, axis, length, radius, outer, wall)
-    blank = crop(shape, start, axis, width)
-    return (start, axis, length, radius), radii, point, blank, kind
+    if insert:
+        check_insert_depth(insert, kind, length)
+    if auto_width:
+        blank, choice = adaptive_crop(shape, start, axis, width, outer, insert)
+    else:
+        blank, choice = crop(shape, start, axis, width), None
+    return (start, axis, length, radius), radii, point, blank, kind, choice
 
 
 def point_settings(point, radius):
@@ -592,10 +669,78 @@ def insert_options(insert, insert_step, compensation, mode, deltas):
                        0. if compensation is None else compensation)
 
 
+def trial_options(insert, insert_step, compensation, mode, deltas, width, auto_width):
+    if type(auto_width) is not bool:
+        raise ValueError("auto_width must be a boolean")
+    profile = insert_options(insert, insert_step, compensation, mode, deltas)
+    if profile:
+        if not number(width) or width <= 0:
+            raise ValueError("Width must be positive")
+        return profile, None
+    if deltas is None:
+        deltas = "-0.1,0,0.1"
+    if mode is None:
+        mode = "diameter"
+    return None, (deltas, mode, settings(deltas, mode, width))
+
+
+def prepare_trials(shape, face, width, profile, manual, auto_width, apply=None):
+    """Compute the same stock envelope, connected blank and trial settings for both commands."""
+    if profile:
+        nominal = bore(selected_wall(shape, face))[3] * 2
+        deltas = ",".join(str(round(d - nominal, 12)) for d in profile["trial_diameters_mm"])
+        mode = "diameter"
+        values = settings(deltas, mode, width)
+    else:
+        deltas, mode, values = manual
+    if apply is not None and not 1 <= apply <= len(values):
+        raise ValueError("Choose an existing trial number for --apply")
+    prepared = prepare(shape, face, width, values, auto_width=auto_width, insert=profile)
+    geometry, _, point, _, _, choice = prepared
+    start, axis, length, radius = geometry
+    data = dict(source_volume_mm3=shape.Volume,
+                face=face, diameter_mm=radius*2, start_mm=list(start), axis=list(axis),
+                depth_mm=length, width_mm=width, input_mode=mode,
+                input_deltas_mm=[float(d) for d in deltas.split(",")])
+    if choice:
+        data.update(width_mm=choice["attempted_mm"][-1], auto_width=choice)
+    if point:
+        data["drill_point"] = point_settings(point, radius)
+    return prepared, values, data
+
+
+def plan(shape, face, width=24., deltas=None, mode=None, *,
+         insert=None, insert_step=None, compensation=None, auto_width=False):
+    """Preview a STEP path or desktop shape without resizing or exporting anything."""
+    profile, manual = trial_options(insert, insert_step, compensation, mode, deltas, width, auto_width)
+    if type(face) is not int or face < 1:
+        raise ValueError("Invalid face index")
+    if isinstance(shape, (str, Path)):
+        shape = load_step(shape)
+    else:
+        cad()
+        shape = valid(shape)
+    prepared, _, data = prepare_trials(shape, face, width, profile, manual, auto_width)
+    _, radii, _, blank, kind, _ = prepared
+    volume = blank.Volume
+    data.update(hole_type=kind, trial_diameters_mm=[r*2 for r in radii],
+                blank_volume_mm3=volume, retained_percent=100*volume/data["source_volume_mm3"],
+                checked=["bore", "radial_stock", "crop_connectivity"],
+                unchecked=["resize", "mesh", "printer_fit"], generation_guaranteed=False)
+    if profile:
+        data["insert"] = dict(profile, hole_type=kind)
+        data["checked"].append("insert_depth")
+        data["unchecked"].append("insert_walls")
+    return data
+
+
 def generate(shape, face, output, width=24., deltas=None, mode=None,
              apply=None, source_hash=None, *, bed=None, gap=DEFAULT_GAP, snapshot=False,
-             insert=None, insert_step=None, compensation=None):
-    plan = insert_options(insert, insert_step, compensation, mode, deltas)
+             insert=None, insert_step=None, compensation=None, auto_width=False,
+             max_retained=None):
+    if max_retained is not None and (not number(max_retained) or not 0 < max_retained <= 100):
+        raise ValueError("Use a maximum retained volume percentage above 0 and at most 100")
+    profile, manual = trial_options(insert, insert_step, compensation, mode, deltas, width, auto_width)
     cad()
     if snapshot:
         if source_hash is not None:
@@ -605,28 +750,17 @@ def generate(shape, face, output, width=24., deltas=None, mode=None,
         source_hash = hashlib.sha256(raw).hexdigest()
     else:
         shape = valid(shape)
-    if plan:
-        nominal = bore(selected_wall(shape, face))[3] * 2
-        deltas = ",".join(str(round(d - nominal, 12)) for d in plan["trial_diameters_mm"])
-    if deltas is None:
-        deltas = "-0.1,0,0.1"
-    if mode is None:
-        mode = "diameter"
-    values = settings(deltas, mode, width)
-    if apply is not None and not 1 <= apply <= len(values):
-        raise ValueError("Choose an existing trial number for --apply")
-    geometry, radii, point, blank, kind = prepare(shape, face, width, values)
-    start, axis, length, radius = geometry
+    prepared, values, details = prepare_trials(shape, face, width, profile, manual, auto_width, apply)
+    geometry, radii, point, blank, kind, _ = prepared
+    if max_retained is not None:
+        retained = 100 * blank.Volume / details["source_volume_mm3"]
+        if retained > max_retained and not isclose(retained, max_retained, rel_tol=1e-12):
+            raise ValueError(f"Crop retains {retained:.6g}% of the original solid, above the "
+                             f"{max_retained:g}% limit. Check a narrower width with plan")
     data = dict(schema=1, freecad_version=".".join(App.Version()[:3]),
-                source_sha256=source_hash, source_volume_mm3=shape.Volume,
-                face=face, diameter_mm=radius*2, start_mm=list(start), axis=list(axis),
-                depth_mm=length, width_mm=width, input_mode=mode,
-                input_deltas_mm=[float(d) for d in deltas.split(",")], variants=[])
-    if plan:
-        check_insert_depth(plan, kind, length)
-        data["insert"] = checked_insert(dict(plan, hole_type=kind))
-    if point:
-        data["drill_point"] = point_settings(point, radius)
+                source_sha256=source_hash, **details, variants=[])
+    if profile:
+        data["insert"] = checked_insert(dict(profile, hole_type=kind))
     with new_run(output, data) as tmp:
         if snapshot:
             with (tmp / SOURCE_STEP).open("xb") as saved:
@@ -715,12 +849,14 @@ def apply(source, trials, output, trial, *, expected_manifest_hash=None):
     hole = resolve_bore(shape, record)
     mode, changes = record["input_mode"], record["input_deltas_mm"]
     values = settings(",".join(map(str, changes)), mode, width)
-    geometry, radii, point, blank, kind = prepare(shape, hole["face"], width, values)
+    geometry, radii, point, blank, kind, _ = prepare(shape, hole["face"], width, values)
     new = radii[trial-1]
     data = dict(schema=1, freecad_version=".".join(App.Version()[:3]),
                 source_sha256=source_hash, source_volume_mm3=shape.Volume,
                 trials_manifest_sha256=manifest_hash, recorded_face=face,
                 width_mm=width, input_mode=mode, input_deltas_mm=changes, **hole)
+    if "auto_width" in record:
+        data["auto_width"] = record["auto_width"]
     if "insert" in record:
         plan = record["insert"]
         if plan["hole_type"] != kind:
@@ -793,15 +929,22 @@ def main():
     gen = sub.add_parser("generate")
     gen.add_argument("step")
     gen.add_argument("output")
-    gen.add_argument("--face", type=int, required=True)
-    gen.add_argument("--width", type=float, default=24.)
-    gen.add_argument("--mode", choices=("radius", "diameter"))
-    gen.add_argument("--deltas")
-    gen.add_argument("--insert", choices=tuple(INSERTS),
-                     help="test three pilot diameters for an exact heat-set insert")
-    gen.add_argument("--insert-step", type=float, help="experimental diameter spacing in mm (default 0.1)")
-    gen.add_argument("--compensation", type=float,
-                     help="signed diameter correction in mm, positive enlarges all trials (default 0)")
+    preview = sub.add_parser("plan", help="check stock and preview the crop without resizing or exporting")
+    preview.add_argument("step")
+    for command in (gen, preview):
+        command.add_argument("--face", type=int, required=True)
+        command.add_argument("--width", type=float, default=24.)
+        command.add_argument("--auto-width", action="store_true",
+                             help="adapt the preferred width (default 24 mm) to the bore and connected stock")
+        command.add_argument("--mode", choices=("radius", "diameter"))
+        command.add_argument("--deltas")
+        command.add_argument("--insert", choices=tuple(INSERTS),
+                             help="test three pilot diameters for an exact heat-set insert")
+        command.add_argument("--insert-step", type=float, help="experimental diameter spacing in mm (default 0.1)")
+        command.add_argument("--compensation", type=float,
+                             help="signed diameter correction in mm, positive enlarges all trials (default 0)")
+    gen.add_argument("--max-retained", type=float,
+                     help="reject a crop above this percentage of source volume before resizing")
     gen.add_argument("--apply", type=int)
     gen.add_argument("--plate", action="store_true", help="include a 3MF plate of the trial coupons")
     replay = sub.add_parser("apply", help="apply a printed trial to its source STEP")
@@ -835,6 +978,9 @@ def main():
         result = INSERTS
     elif args.command == "inspect":
         result = list(candidates(load_step(args.step)))
+    elif args.command == "plan":
+        result = plan(args.step, args.face, args.width, args.deltas, args.mode, insert=args.insert,
+                      insert_step=args.insert_step, compensation=args.compensation, auto_width=args.auto_width)
     elif args.command == "apply":
         result = apply(args.step, args.trials, args.output, args.trial)
     elif args.command == "plate":
@@ -848,6 +994,7 @@ def main():
         result = generate(import_step_snapshot(raw_source), args.face, args.output, args.width,
                           args.deltas, args.mode, args.apply, hashlib.sha256(raw_source).hexdigest(),
                           insert=args.insert, insert_step=args.insert_step, compensation=args.compensation,
+                          auto_width=args.auto_width, max_retained=args.max_retained,
                           bed=(args.bed or DEFAULT_BED) if args.plate else None,
                           gap=DEFAULT_GAP if args.gap is None else args.gap)
     print(json.dumps(result, indent=2))
