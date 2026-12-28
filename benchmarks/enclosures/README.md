@@ -1,6 +1,6 @@
 # A mounting hole and the stock beside it
 
-[Selections](cases.csv) · [Screening log](excluded.csv) · [Source checker](fetch.py)
+[Selections](cases.csv) · [Screening log](excluded.csv) · [Source checker](fetch.py) · [Protected width search](SEARCH.md)
 
 The tray of a small keypad has four insert bosses. To test the corner at
 (−42, −42), keep a section of the adjacent outer wall as well as the bore.
