@@ -1,0 +1,46 @@
+repo,revision,scope,reason
+Flux3tor/FluxPad,a0cba8f467423d60921511f212747a2f76c2280a,project screening,No CAD license located in the checked README or root.
+FrameworkComputer/Framework-Laptop-13,9680262347b80efe2314673bf1f26eb955165fca,Mainboard/Printable Case/printable_case_full.stp,No complete internal cylinder found on the case parts screened. Board and accessory features excluded.
+GarrettFaucher/Tempest-Sofle-Case,ca52c9ae0269e46be6e5bf73fd6940ba0aa1ec46,project screening,Noncommercial-only CAD omitted for this study.
+Kelpiscool/PicoCalc-modular-back,8705384c91544dfe7b7894fd65ba21ec1e8787c5,models/step/Custom_back_v.4_model_A.stp,Alternative of the same back design. Used model B with a separate row of mounting bosses.
+MaelstromInvariant/Cyberpunk-Macropad,caec644aae313c82549518515339eaf7fdec4a48,project screening,No CAD license located in the checked README or root.
+MilosRasic98/OpenMobileRoboticManipulator,4026ce0e004defeb3b7f395811b6dbc894d7e5b4,project screening,33 MB assembly exceeds the 15 MB source budget.
+Pastitas/Redox-neo-Case,023dd962e7c08404e7b32ddf8088f112e12913e0,redox_w/step files/Redox_neo_w_adapter-box.step,Small adapter aperture outside the main case mounting pattern.
+Pastitas/Redox-neo-Case,023dd962e7c08404e7b32ddf8088f112e12913e0,redox_w/step files/Redox_neo_w_adapter-cover.step,No complete internal cylindrical face.
+Pelicram/Pehmis-Sofle-Case,1435ee8d811a672efafb0506fa71a90f870bc95c,project screening,Noncommercial-only CAD omitted for this study.
+Seeed-Projects/reBot-DevArm,9d07447379e8be2d68e8237dd3896e5c9411a776,hardware/camera-mounts/data-collection-camera-mounts/V1/mount-2.stp,No complete internal cylindrical face.
+Seeed-Projects/reBot-DevArm,9d07447379e8be2d68e8237dd3896e5c9411a776,hardware/camera-mounts/data-collection-camera-mounts/V1/mount-4.stp,No complete internal cylindrical face.
+Seeed-Projects/reBot-DevArm,9d07447379e8be2d68e8237dd3896e5c9411a776,hardware/reBot_B601_DM/3D_Printed_Parts/01_Lower_Arm_Cover.step,Only shallow seats under 1 mm deep. Prioritized deeper mounting holes in this family.
+Seeed-Projects/reBot-DevArm,9d07447379e8be2d68e8237dd3896e5c9411a776,hardware/reBot_B601_DM/3D_Printed_Parts/01_Motor_Cover.step,No complete internal cylindrical face.
+Seeed-Projects/reBot-DevArm,9d07447379e8be2d68e8237dd3896e5c9411a776,hardware/reBot_B601_DM/3D_Printed_Parts/01_Rail_Bracket.step,No complete internal cylindrical face.
+Seeed-Projects/reBot-DevArm,9d07447379e8be2d68e8237dd3896e5c9411a776,hardware/reBot_B601_DM/3D_Printed_Parts/01_Upper_Arm_Cover.step,Only shallow seats under 1 mm deep. Prioritized deeper mounting holes in this family.
+Seeed-Projects/reBot-DevArm,9d07447379e8be2d68e8237dd3896e5c9411a776,hardware/reBot_B601_DM/3D_Printed_Parts/DM-power-Bottom Cover.stp,No complete internal cylindrical face.
+Seeed-Projects/reBot-DevArm,9d07447379e8be2d68e8237dd3896e5c9411a776,hardware/reBot_B601_DM/3D_Printed_Parts/DM-power-Top Cover.stp,No complete internal cylindrical face.
+Seeed-Projects/reBot-DevArm,9d07447379e8be2d68e8237dd3896e5c9411a776,hardware/reBot_B601_DM/3D_Printed_Parts/Soft_Gripper/Soft_Gripper_Mount.step,No complete internal cylindrical face.
+Seeed-Projects/reBot-DevArm,9d07447379e8be2d68e8237dd3896e5c9411a776,hardware/reBot_B601_RS/3D_Printed_Parts/1-BASE-PLATE.step,Additional stepped plate from the same family. Kept the two camera mounts and two deeper bases.
+Seeed-Projects/reBot-DevArm,9d07447379e8be2d68e8237dd3896e5c9411a776,hardware/reBot_B601_RS/3D_Printed_Parts/1-COVER.step,Only shallow seats under 1 mm deep. Prioritized deeper mounting holes in this family.
+Seeed-Projects/reBot-DevArm,9d07447379e8be2d68e8237dd3896e5c9411a776,hardware/reBot_B601_RS/3D_Printed_Parts/RS-power-Bottom Cover.stp,No complete internal cylindrical face.
+Shrike-Lab/HomeLab-PDU-V1,78e86834133fecfb3b7b1e772873e46727ede10c,ASSEMBLY/CAD/10in_3D_Modular/10in_3D-Bottom_1.STEP,No complete internal cylindrical face.
+Shrike-Lab/HomeLab-PDU-V1,78e86834133fecfb3b7b1e772873e46727ede10c,ASSEMBLY/CAD/10in_3D_Modular/10in_3D-Front.STEP,No complete internal cylindrical face.
+Shrike-Lab/HomeLab-PDU-V1,78e86834133fecfb3b7b1e772873e46727ede10c,ASSEMBLY/CAD/10in_3D_Modular/10in_3D-Left.STEP,No complete internal cylindrical face.
+Shrike-Lab/HomeLab-PDU-V1,78e86834133fecfb3b7b1e772873e46727ede10c,ASSEMBLY/CAD/10in_3D_Modular/10in_3D-Middle.STEP,No complete internal cylindrical face.
+Shrike-Lab/HomeLab-PDU-V1,78e86834133fecfb3b7b1e772873e46727ede10c,ASSEMBLY/CAD/10in_3D_Modular/10in_3D-Right.STEP,No complete internal cylindrical face.
+Shrike-Lab/HomeLab-PDU-V1,78e86834133fecfb3b7b1e772873e46727ede10c,ASSEMBLY/CAD/10in_3D_Unibody/10in_Uni-Body.STEP,No complete internal cylindrical face.
+Shrike-Lab/HomeLab-PDU-V1,78e86834133fecfb3b7b1e772873e46727ede10c,ASSEMBLY/CAD/10in_3D_Unibody/10in_Uni-SidePanel.STEP,No complete internal cylindrical face.
+Shrike-Lab/HomeLab-PDU-V1,78e86834133fecfb3b7b1e772873e46727ede10c,ASSEMBLY/CAD/10in_3D_Unibody/10in_Uni-Tray.STEP,No complete internal cylindrical face.
+SunritHazra/VectorSplitK,ce3001b31fcd523fe1a724d84ebfc1cc4b7ac02d,project screening,Full keyboard assembly exceeds 15 MB. Keycaps out of scope.
+VIPUL577/Seera_Arm,75aaeb06945348a558a955a2653cd189fc64771b,project screening,README mentions LICENSE but no root license file found in the pinned tree.
+VoronDesign/Voron-2,7b32e405f0719881cca782500c822e01e3b16bf2,project screening,Only build plate STEP files found.
+VoronDesign/Voron-Afterburner,3c03b4457e23b3b5e065233691127fd70c8889d4,project screening,74 MB assembly exceeds the 15 MB source budget.
+adafruit/Adafruit_CAD_Parts,0be074c1c4855bdb660f1d18809d5897756d6f3c,5998 Pixel Trinkey Case/5998 Pixel Trinkey Case.step,No complete internal cylinder found on the case parts screened. Board and accessory features excluded.
+adafruit/Adafruit_CAD_Parts,0be074c1c4855bdb660f1d18809d5897756d6f3c,6002 QT Py Case/6002 QTPy Case.step,No complete internal cylinder found on the case parts screened. Board and accessory features excluded.
+adafruit/Adafruit_CAD_Parts,0be074c1c4855bdb660f1d18809d5897756d6f3c,6126 BQ26185 5V Case/6126 BQ25185 5V Buck Case.step,No complete internal cylinder found on the case parts screened. Board and accessory features excluded.
+chrishoage/spleeb,01e2d9dc3d519477827383fe226794187cb9312b,project screening,CAD-specific CC BY-NC-SA overrides the code license. NC designs omitted.
+ducktaperules/Simplicity,1f9625515372a4d3332aa198136de16bf75d742d,project screening,README has an unresolved licensing note. Assembly also exceeds 15 MB.
+hackclub/hackpad,6226561d156b6e80f7fbf388893d29b1c618d273,project screening,Assembled example exceeds 15 MB. Boards and components out of scope.
+landodoughty/MacroPad,85014091aef73a7cdace1eb5db4abb9ceddc9ca5,MacroPad - TopCover.step,No complete internal cylindrical face.
+meshtastic/enclosures,fcdb54dcad4aefe37ee7fd436129d76066cfb74c,remaining assembly solids,"From the two assemblies we kept the TE-Urban body and K-TAC front, frame and back. Excluded boards, fittings, thin covers and other secondary components."
+mojooz2/hexapod-robot,4f6aece8cd25c6037159e144cfa139581762034f,project screening,No CAD license located in the checked README or root.
+nickdnj/stoveiq,1d715693e4c64cf3c4d1d0450944fdd311d4372e,project screening,No STEP source found.
+penk/penkesu,6f41aca045205de2c44e62aad6f0885910db5539,remaining assembly solids,"Kept tray, hinge cap, rail and display housing. Omitted the stepped faceplate and two parts with no complete bore."
+zugaldia/cubo,33005c975dea52b132236749e341b8987952754a,project screening,No STEP source found.
