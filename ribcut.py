@@ -1393,8 +1393,10 @@ def revise(source, trials, step, output=None, *, face=None, confirm=None):
         if "refusal" not in item:
             item["confirm"] = hashlib.sha256(key + str(item["face"]).encode()).hexdigest()[:16]
     if output is None:
-        review["next"] = ("Check the bore and supports in CAD. To make new coupons, repeat with a new "
-                          "folder, --face N and its --confirm code. Test fit again before apply.")
+        review["next"] = ("Even a single candidate with an identical crop can be a different bore. "
+                          "Check the position, opening direction and supports in CAD. "
+                          "If you can identify the intended bore, repeat with a new folder, "
+                          "--face N and its --confirm code. Test fit again before apply.")
         return review
     for item in choices:
         if type(face) is int and item["face"] == face and item.get("confirm") == confirm:

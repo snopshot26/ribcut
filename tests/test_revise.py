@@ -97,6 +97,26 @@ class Revisions(unittest.TestCase):
         self.assertEqual({round(h["start_mm"][0]): round(h["diameter_mm"], 3) for h in holes},
                          {-12: 4.2, 12: 4.3})
 
+    def test_single_identical_crop_can_belong_to_another_bore(self):
+        v = rc.App.Vector
+        stock = rc.Part.makeBox(90, 30, 12, v(-45, -15, 0))
+        original = stock.cut(rc.Part.makeCylinder(2.1, 10, v(15, 0, 3)))
+        original.exportStep(str(self.old))
+        self.previous(width=16)
+        # The original bore now opens on the opposite face. A new bore at
+        # another position is the only one matching the old directed axis.
+        updated = stock.cut(rc.Part.makeCylinder(2.1, 10, v(15, 0, 9), v(0, 0, -1)))
+        updated = updated.cut(rc.Part.makeCylinder(2.1, 10, v(-18, 0, 3)))
+        report = self.review(updated)
+        choice, = report["candidates"]
+        self.assertFalse(report["ambiguous"])
+        self.assertTrue(choice["same_local_solid"])
+        self.assertAlmostEqual(choice["shift_mm"][0], -33)
+        self.assertIn("different bore", report["next"])
+        with self.assertRaisesRegex(ValueError, "confirm"):
+            rc.revise(self.old, self.trials, self.new, self.out)
+        self.assertFalse(self.out.exists())
+
     def test_new_nominal_keeps_absolute_targets(self):
         self.previous(mode="radius", deltas="-.05,0,.05")
         item, = self.review(self.plate(radius=2.2))["candidates"]

@@ -47,10 +47,11 @@ Inspect lists cylindrical walls with one-based face numbers, axis, starting poin
 ```sh
 /usr/bin/python3 ribcut.py generate demo/bracket.step demo/trials --face 15 --width 24 --deltas=-0.1,0,0.1
 /usr/bin/python3 ribcut.py generate demo/bracket.step demo/selected --face 15 --width 24 --mode radius --deltas=-0.05,0,0.05 --apply 3
-/usr/bin/python3 -m unittest -v
 ```
 
-Both commands make the same three diameters. Trial 01 is Ø4.1 mm, 02 is Ø4.2 mm and 03 is Ø4.3 mm. The second command also creates `full-03.step` and `full-03.stl` as an example selection. No physical fit result is implied. Use a fresh output directory for each run. The tests skip CAD cases when FreeCAD is missing.
+Both commands make the same three diameters. Trial 01 is Ø4.1 mm, 02 is Ø4.2 mm and 03 is Ø4.3 mm. The second command also creates `full-03.step` and `full-03.stl` as an example selection. No physical fit result is implied. Use a fresh output directory for each run.
+
+**Source checkout only.** Run `/usr/bin/python3 -m unittest discover -v` at the repository root. The tests skip CAD cases when FreeCAD is missing. The smaller FreeCAD bundle omits the test suite.
 
 ### Preview the crop before exporting
 
@@ -193,6 +194,8 @@ Use `revise` with the **old STEP**, its **original trial folder** and the **new 
 On FreeCAD 1.1.3 the center wall changes from Face15 to Face18. Its depth remains 13 mm. The comparison shows about **8.68 mm³ removed**. The three targets stay at 4.1, 4.2 and 4.3 mm, so the diameter adjustments become −0.2, −0.1 and 0 mm.
 
 Read `previous_bore`, then check each candidate’s start, directed axis, dimensions and `options` against the new model in CAD. If `ambiguous` is true, compare **all** the candidates. A repeated rib or a mirrored part can make different bores look alike. Stop if you cannot identify the intended wall. Even a single candidate requires confirmation. Copy its `face` and `confirm` values into the following command in place of `N` and `CODE`.
+
+**A single match can be the wrong hole.** Suppose a blind bore at X = 15 mm now opens on the opposite side. A new bore at X = −18 mm opens in the original direction. Only the new bore passes the direction filter. You may see `ambiguous: false` and `same_local_solid: true` together, with a −33 mm shift. Check the location against a fixed feature on the part. If you meant the reversed bore, stop and select it in a new `generate` run.
 
 ```sh
 /usr/bin/python3 ribcut.py revise examples/bracket.step examples/trials examples/trials/full-03.step demo/revision-B --face N --confirm CODE
