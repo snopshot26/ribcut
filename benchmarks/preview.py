@@ -23,7 +23,7 @@ def measure(rc, path, row, preview):
                 report = rc.generate(shape, face, Path(tmp) / "trials", auto_width=True)
                 end = time.perf_counter_ns()
                 return report, (end - start) / 1e6
-    except ValueError:
+    except rc.Refusal:
         report = None
     return report, (time.perf_counter_ns() - start) / 1e6
 

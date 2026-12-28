@@ -59,6 +59,27 @@ The first command reports a blind Ø4.2 mm bore, trial diameters of 4.1, 4.2 and
 
 For automated exports, add `--max-retained 50` to `generate` to reject a blank that keeps more than half the source volume. The Python option is `max_retained=50`. This optional limit accepts percentages above 0 and up to 100. It applies after width selection, before resizing or creating output files. It never silently trades away nearby supports to meet the limit. Use `plan` to review another width if necessary.
 
+### Read a refusal
+
+Try `python3 ribcut.py plan examples/bracket.step --face 15 --width 3` on the supplied bracket. The CLI exits with status 1. The macro shows the same reason when you select this wall and enter 3 mm with automatic adjustment off.
+
+```text
+[narrow_crop] Face15 Crop too narrow. Widths tried (mm): none. Use a width above 5.1 mm or enable --auto-width.
+```
+
+The face number identifies your original selection, even when saving a new STEP snapshot changes face numbers. Only widths actually passed to the crop operation appear in the list. Here the stock check stopped the run before the first cut. RibCut never switches to another hole.
+
+| Code | What to inspect |
+| --- | --- |
+| `step` | Section the bore at both ends to locate the second diameter. |
+| `insufficient_wall` | Check the full depth for slots and thin walls out to the reported radius. A wider crop cannot restore missing material in the source. |
+| `unsupported_end` | Check the rim for a chamfer, a partial cone or a thin end. |
+| `disconnected_crop` | Locate the bridge between fragments and compare its position with the widths tried. |
+| `volume_mismatch` | The resize changed more or less volume than expected. Inspect nearby features and repeat with a wider cut. A successful plan alone cannot clear this check. |
+| `retained_limit` | Preview a narrower cut and check the ribs before trying another export. |
+
+In Python, catch `ribcut.Refusal` (a subclass of `ValueError`) to record the stable `code`, `face`, `attempted_mm` tuple, `message` and `action`. The face is absent until one is selected. Use the code for decisions. Allow other exceptions to fail a batch, including a plain `ValueError` from the CAD kernel. The benchmark scripts continue after a model refusal and stop on unexpected errors. The historical corpus runner also recognizes the recorded STEP reader failure on 008 and exact per-file messages when replaying older engines.
+
 ### Adapt the crop width
 
 By default the CLI and macro use a fixed width. To let the CLI adjust it, add `--auto-width` to `plan` or `generate`. The Python equivalents are `plan(shape, face, auto_width=True)` and `generate(shape, face, output, auto_width=True)`.

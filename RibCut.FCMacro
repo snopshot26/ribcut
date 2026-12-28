@@ -86,12 +86,16 @@ def apply_saved(parent, engine):
     Qt.QMessageBox.information(parent, title, f"Saved {data['full_part']['step']}, STL and manifest in {output}")
 
 
-def run():
-    parent = Gui.getMainWindow()
+def load_engine():
     path = Path(globals().get("__file__", App.getUserMacroDir() + "/RibCut.FCMacro"))
     spec = importlib.util.spec_from_file_location("ribcut", path.with_name("ribcut.py"))
     engine = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(engine)
+    return engine
+
+
+def run(engine):
+    parent = Gui.getMainWindow()
     selected = Gui.Selection.getSelectionEx()
     if not selected:
         return apply_saved(parent, engine)
@@ -107,7 +111,8 @@ def run():
     shape = obj.Shape.copy()
     index = int(name[4:])
     engine.cad()
-    _, _, length, radius = engine.bore(shape.Faces[index-1])
+    with engine.refusal_context(index):
+        _, _, length, radius = engine.bore(engine.selected_wall(shape, index))
     title = f"RibCut | Ø{radius*2:g} × {length:g} mm"
     width, ok = Qt.QInputDialog.getDouble(parent, title, "Square width (mm)", 24., 1., 2000., 2)
     if not ok:
@@ -144,7 +149,10 @@ def run():
     Qt.QMessageBox.information(parent, title, message)
 
 
+engine = None
 try:
-    run()
+    engine = load_engine()
+    run(engine)
 except Exception as exc:
-    Qt.QMessageBox.warning(Gui.getMainWindow(), "RibCut", str(exc))
+    message = engine.error_text(exc) if engine else str(exc)
+    Qt.QMessageBox.warning(Gui.getMainWindow(), "RibCut", message)

@@ -46,20 +46,6 @@ GROUPS = {
 }
 
 
-def rejection(error):
-    """Classify only known refusals from the baseline engine."""
-    for prefix, reason in (
-        ("Stepped or counterbored hole", "step"),
-        ("Interrupted wall or less than", "insufficient_wall"),
-        ("No connected crop at attempted widths", "disconnected_crop"),
-        ("Expected a complete coaxial drill point", "unsupported_end"),
-        ("Unexpected volume change after resizing", "volume_mismatch"),
-    ):
-        if str(error).startswith(prefix):
-            return reason
-    raise error
-
-
 def reopen(output, report, hole, preview):
     """Check corpus.py invariants and identify the same bore by origin and axis."""
     import Mesh
@@ -97,8 +83,8 @@ def trial(path, hole):
     shape = rc.load_step(path)
     try:
         preview = rc.plan(shape, face, auto_width=True)
-    except ValueError as error:
-        row["plan"] = rejection(error)
+    except rc.Refusal as error:
+        row["plan"] = error.code
         preview = None
     else:
         if preview["face"] != face:
@@ -113,8 +99,8 @@ def trial(path, hole):
         shape = rc.load_step(path)
         try:
             report = rc.generate(shape, face, output, auto_width=True)
-        except ValueError as error:
-            row["generate"] = rejection(error)
+        except rc.Refusal as error:
+            row["generate"] = error.code
             if output.exists() or (preview is None and row["generate"] != row["plan"]):
                 raise RuntimeError(f"{path.name} Face{face}: inconsistent refusal")
         else:

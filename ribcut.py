@@ -24,6 +24,42 @@ INSERT_GUIDE = ("https://cnckitchen.com/s/"
 DEFAULT_INSERT_STEP = 0.1
 
 
+class Refusal(ValueError):
+    """A failed RibCut geometry check, distinct from an exception raised by CAD."""
+
+    def __init__(self, code, message, action, *, attempted_mm=()):
+        super().__init__(code, message, action)
+        self.code = code
+        self.message = message
+        self.action = action
+        self.face = None
+        self.attempted_mm = tuple(attempted_mm)
+
+    def __str__(self):
+        face = f" Face{self.face}" if self.face is not None else ""
+        widths = ", ".join(f"{w:g}" for w in self.attempted_mm) or "none"
+        return (f"[{self.code}]{face} {self.message}. "
+                f"Widths tried (mm): {widths}. {self.action}.")
+
+
+@contextmanager
+def refusal_context(face, attempted_mm=()):
+    """Report the original selection even if the STEP reader reordered faces."""
+    try:
+        yield
+    except Refusal as error:
+        error.face = face
+        if attempted_mm:
+            error.attempted_mm = tuple(attempted_mm)
+        raise
+
+
+def error_text(error):
+    if isinstance(error, Refusal):
+        return str(error)
+    return f"{type(error).__name__}: {error}"
+
+
 def cnc_insert(thread, length, outer, pilot, wall):
     """CNC Kitchen metric table, in order L, D1, D2, W."""
     return dict(manufacturer="CNC Kitchen", thread=thread, length_mm=length,
@@ -58,8 +94,9 @@ def check_insert_depth(plan, kind, depth):
         raise ValueError("Missing insert hole type or straight depth")
     minimum = plan[f"min_{kind}_depth_mm"]
     if depth < minimum - 1e-7:
-        raise ValueError(f"{plan['id']} requires {minimum:g} mm straight depth "
-                         f"for a {kind} hole, got {depth:g} mm")
+        raise Refusal("insert_depth", f"{plan['id']} requires {minimum:g} mm straight depth "
+                      f"for a {kind} hole, got {depth:g} mm",
+                      "Measure the straight section without the drill point")
 
 
 def checked_insert(plan):
@@ -79,9 +116,11 @@ def check_insert_wall(shape, geometry, new, plan, part):
     # notch on a long bore can be much smaller than a relative volume tolerance.
     missing = ring.cut(shape)
     if missing.isNull() or not missing.isValid() or missing.Solids:
-        raise ValueError(f"{plan['id']} requires {plan['min_wall_mm']:g} mm uninterrupted "
-                         f"radial wall in the {part} over the full straight depth "
-                         f"(out to radius {outer:g} mm). Check nearby cuts and crop width")
+        action = ("Check nearby cuts in the original solid" if part == "full part"
+                  else f"Check nearby cuts and a crop width of at least {2*outer:g} mm")
+        raise Refusal("insert_wall", f"{plan['id']} requires {plan['min_wall_mm']:g} mm uninterrupted "
+                      f"radial wall in the {part} over the full straight depth "
+                      f"(out to radius {outer:g} mm)", action)
 
 
 def settings(deltas, mode, width):
@@ -105,10 +144,12 @@ def cad():
 
 def valid(shape):
     if shape.isNull() or not shape.isValid() or len(shape.Solids) != 1:
-        raise ValueError("Expected one valid connected solid")
+        raise Refusal("invalid_solid", "Expected one valid connected solid",
+                      "Check the solid count and run Check geometry in FreeCAD")
     solid = shape.Solids[0]
     if solid.Volume <= 0 or len(solid.Faces) != len(shape.Faces):
-        raise ValueError("Unexpected shell or reversed solid")
+        raise Refusal("invalid_shell", "Unexpected shell or reversed solid",
+                      "Check the shell orientation and remove stray faces in CAD")
     return solid
 
 
@@ -138,13 +179,15 @@ def import_step_snapshot(raw):
 def bore(face):
     surface = face.Surface
     if not isinstance(surface, Part.Cylinder):
-        raise ValueError("Select a cylindrical face")
+        raise Refusal("not_cylindrical", "Select a cylindrical face",
+                      "Inspect the inner wall of the intended bore")
     u, U, v, V = face.ParameterRange
     radius = surface.Radius
     length = V - v
     if not (isclose(U - u, 2*pi, abs_tol=1e-6)
             and isclose(face.Area, 2*pi*radius*length, rel_tol=1e-7)):
-        raise ValueError("Split or trimmed cylindrical wall")
+        raise Refusal("trimmed_wall", "Split or trimmed cylindrical wall",
+                      "Check for a continuous 360-degree wall in the source")
     mid = ((u + U)/2, (v + V)/2)
     normal = face.normalAt(*mid)
     # Evaluate each endpoint on the actual placed surface, including reversed axes.
@@ -153,7 +196,8 @@ def bore(face):
     axis.normalize()
     across = face.valueAt(u, mid[1]) - face.valueAt(*mid)
     if normal.dot(across) <= 0:
-        raise ValueError("External cylinder")
+        raise Refusal("external_cylinder", "External cylinder",
+                      "Check that the selected wall faces into the bore")
     start = base + across * 0.5
     return start, axis, length, radius
 
@@ -168,7 +212,7 @@ def candidates(shape):
     for i, face in enumerate(shape.Faces, start=1):
         try:
             hole = bore_record(face, i)
-        except ValueError:
+        except Refusal:
             continue
         yield hole
 
@@ -203,7 +247,8 @@ def drill_point(shape, wall, pos, direction, radius, outer):
                     and len(face.Edges) == 3 and any(e.Degenerated for e in face.Edges)
                     and isclose(edge.Length, 2*pi*radius, rel_tol=1e-7)
                     and isclose(face.Area, pi*radius*hypot(radius, height), rel_tol=1e-7)):
-                raise ValueError("Expected a complete coaxial drill point (90 to 150 degrees)")
+                raise Refusal("unsupported_end", "Expected a complete coaxial drill point (90 to 150 degrees)",
+                              "Check for a chamfer or a truncated cone at the rim")
             # Check the void separately so an obstruction cannot mask missing stock.
             cavity = point.cutter(radius)
             depth = point.height(outer - RADIAL_STOCK) + 0.1
@@ -211,7 +256,8 @@ def drill_point(shape, wall, pos, direction, radius, outer):
             if (abs(shape.common(cavity).Volume) > 1e-7 or
                     not isclose(shape.common(envelope).Volume, envelope.Volume - cavity.Volume,
                                 rel_tol=1e-7, abs_tol=1e-7)):
-                raise ValueError("Interrupted or insufficient stock around drill point")
+                raise Refusal("drill_stock", "Interrupted or insufficient stock around drill point",
+                              "Section the bore and check for cavities and clearance past the deepest tip")
             return point
     return None
 
@@ -226,12 +272,14 @@ def enough_wall(shape, start, axis, length, radius, outer, wall=None):
         far = base + other_axis * hole["depth_mm"]
         if any((p - q).Length < 1e-6 for p in (base, far) for q in (start, start + axis*length)):
             if abs(hole["diameter_mm"] - radius*2) > 1e-6:
-                raise ValueError("Stepped or counterbored hole")
+                raise Refusal("step", "Stepped or counterbored hole",
+                              "Section the bore and check for a second diameter at either rim")
     # A complete ring must already exist around the entire axial interval.
     ring_volume = pi * (outer**2 - radius**2) * length
     envelope = Part.makeCylinder(outer, length, start, axis)
     if not isclose(shape.common(envelope).Volume, ring_volume, rel_tol=1e-6):
-        raise ValueError("Interrupted wall or less than 0.4 mm radial stock remaining")
+        raise Refusal("insufficient_wall", "Interrupted wall or less than 0.4 mm radial stock remaining",
+                      f"Check for uninterrupted material out to radius {outer:g} mm along the full bore")
     point = None
     openings = 0
     for pos, direction in ((start, -axis), (start + axis*length, axis)):
@@ -244,13 +292,15 @@ def enough_wall(shape, start, axis, length, radius, outer, wall=None):
         if abs(volume) < 1e-7:
             openings += 1
         elif not isclose(volume, probe.Volume, rel_tol=1e-6):
-            raise ValueError("End is stepped, chamfered, or too thin")
+            raise Refusal("unsupported_end", "End is stepped, chamfered, or too thin",
+                          "Inspect both rims and the first 0.1 mm beyond each end")
     if not openings:
-        raise ValueError("Bore has no open end")
+        raise Refusal("closed_bore", "Bore has no open end",
+                      "Check that at least one rim opens to the outside")
     return point, "through" if openings == 2 else "blind"
 
 
-class DisconnectedCrop(ValueError):
+class DisconnectedCrop(Refusal):
     """Only a valid multi-solid intersection is eligible for a width retry."""
 
 
@@ -277,7 +327,8 @@ def crop(shape, start, axis, width):
     prism = Part.Face(Part.makePolygon(corners + corners[:1])).extrude(axis*(2*depth))
     result = shape.common(prism)
     if not result.isNull() and len(result.Solids) > 1 and result.isValid():
-        raise DisconnectedCrop("Expected one valid connected solid. Try a different width or --auto-width")
+        raise DisconnectedCrop("disconnected_crop", "Expected one valid connected solid",
+                               "Try a different width or --auto-width", attempted_mm=[width])
     return valid(result)
 
 
@@ -303,12 +354,15 @@ def adaptive_crop(shape, start, axis, width, outer, insert):
             blank = crop(shape, start, axis, candidate)
         except DisconnectedCrop:
             continue
+        except Refusal as error:
+            error.attempted_mm = tuple(attempted)
+            raise
         reason = "requested" if candidate == width else "expanded"
         if len(attempted) > 1:
             reason = "disconnected"
         return blank, dict(requested_mm=width, attempted_mm=attempted, reason=reason)
-    tried = ", ".join(f"{w:g}" for w in attempted)
-    raise ValueError(f"No connected crop at attempted widths (mm) {tried}. Try a different --width")
+    raise Refusal("disconnected_crop", "No connected crop at attempted widths",
+                  "Check where the fragments join and try a different --width", attempted_mm=attempted)
 
 
 def resize(shape, start, axis, length, radius, new, point=None):
@@ -332,7 +386,8 @@ def resize(shape, start, axis, length, radius, new, point=None):
         expected += pi/3 * (radius**2 * point.height(radius) - new**2 * point.height(new))
     result = valid(shape2.cut(cutter).removeSplitter())
     if not isclose(result.Volume - shape.Volume, expected, rel_tol=1e-6, abs_tol=1e-6):
-        raise ValueError("Unexpected volume change after resizing. Check nearby features and try a wider crop")
+        raise Refusal("volume_mismatch", "Unexpected volume change after resizing",
+                      "Check nearby features and verify the volume with a wider crop")
     return result
 
 
@@ -594,21 +649,24 @@ def export(shape, folder, name):
     box = shape.BoundBox
     magnitude = max(map(abs, (box.XMin, box.XMax, box.YMin, box.YMax, box.ZMin, box.ZMax)))
     if 2.0 ** (frexp(magnitude)[1] - 24) > 0.005:
-        raise ValueError("STL precision exceeds 0.005 mm. Move the model closer to the origin.")
+        raise Refusal("stl_precision", "STL precision exceeds 0.005 mm",
+                      "Move the model closer to the origin")
     shape.exportStep(str(step))
     # FreeCAD accepts indexed vertices directly. Avoid expanding every
     # triangle into a Python list and welding its vertices a second time.
     mesh = Mesh.Mesh(shape.tessellate(0.005))
     if not mesh.isSolid():
-        raise ValueError("Open mesh, refusing export")
+        raise Refusal("open_mesh", "Open mesh, refusing export",
+                      "Inspect thin features at the cut boundary and check the mesh in FreeCAD")
     mesh.write(str(stl))
     return dict(step=step.name, stl=stl.name, volume_mm3=shape.Volume,
                 step_sha256=digest(step), stl_sha256=digest(stl))
 
 
 def selected_wall(shape, face):
-    if not 1 <= face <= len(shape.Faces):
-        raise ValueError("Invalid face index")
+    if type(face) is not int or not 1 <= face <= len(shape.Faces):
+        raise Refusal("invalid_face", "Invalid face index",
+                      "Check the face number on the current source with inspect")
     return shape.Faces[face-1]
 
 
@@ -622,15 +680,20 @@ def prepare(shape, face, width, values, *, auto_width=False, insert=None):
     ):
         raise ValueError("Use diameter changes and trial spacing of at least 0.01 mm")
     outer = max(radius, *radii) + RADIAL_STOCK
-    if min(radii) < 0.1 or (not auto_width and width <= 2*outer):
-        raise ValueError("Bore too small or crop too narrow")
+    if min(radii) < 0.1:
+        raise Refusal("small_bore", "Bore too small",
+                      "Check that every trial diameter is at least 0.2 mm")
+    if not auto_width and width <= 2*outer:
+        raise Refusal("narrow_crop", "Crop too narrow",
+                      f"Use a width above {2*outer:g} mm or enable --auto-width")
     point, kind = enough_wall(shape, start, axis, length, radius, outer, wall)
     if insert:
         check_insert_depth(insert, kind, length)
     if auto_width:
         blank, choice = adaptive_crop(shape, start, axis, width, outer, insert)
     else:
-        blank, choice = crop(shape, start, axis, width), None
+        with refusal_context(face, [width]):
+            blank, choice = crop(shape, start, axis, width), None
     return (start, axis, length, radius), radii, point, blank, kind, choice
 
 
@@ -641,9 +704,7 @@ def point_settings(point, radius):
 
 def snapshot_selection(shape, face):
     """Match the selected wall before trusting the STEP reader's face order."""
-    if not 1 <= face <= len(shape.Faces):
-        raise ValueError("Invalid face index")
-    selected = bore_record(shape.Faces[face-1], face)
+    selected = bore_record(selected_wall(shape, face), face)
     solid = valid(shape)
     if len(solid.Edges) != len(shape.Edges) or len(solid.Vertexes) != len(shape.Vertexes):
         raise ValueError("Select a standalone solid without extra edges or vertices")
@@ -713,14 +774,16 @@ def plan(shape, face, width=24., deltas=None, mode=None, *,
          insert=None, insert_step=None, compensation=None, auto_width=False):
     """Preview a STEP path or desktop shape without resizing or exporting anything."""
     profile, manual = trial_options(insert, insert_step, compensation, mode, deltas, width, auto_width)
-    if type(face) is not int or face < 1:
-        raise ValueError("Invalid face index")
-    if isinstance(shape, (str, Path)):
-        shape = load_step(shape)
-    else:
-        cad()
-        shape = valid(shape)
-    prepared, _, data = prepare_trials(shape, face, width, profile, manual, auto_width)
+    with refusal_context(face):
+        if type(face) is not int or face < 1:
+            raise Refusal("invalid_face", "Invalid face index",
+                          "Check the face number on the current source with inspect")
+        if isinstance(shape, (str, Path)):
+            shape = load_step(shape)
+        else:
+            cad()
+            shape = valid(shape)
+        prepared, _, data = prepare_trials(shape, face, width, profile, manual, auto_width)
     _, radii, _, blank, kind, _ = prepared
     volume = blank.Volume
     data.update(hole_type=kind, trial_diameters_mm=[r*2 for r in radii],
@@ -742,42 +805,45 @@ def generate(shape, face, output, width=24., deltas=None, mode=None,
         raise ValueError("Use a maximum retained volume percentage above 0 and at most 100")
     profile, manual = trial_options(insert, insert_step, compensation, mode, deltas, width, auto_width)
     cad()
-    if snapshot:
-        if source_hash is not None:
-            raise ValueError("A snapshot supplies its own source hash")
-        selected_face = face
-        raw, shape, face = snapshot_selection(shape, face)
-        source_hash = hashlib.sha256(raw).hexdigest()
-    else:
-        shape = valid(shape)
-    prepared, values, details = prepare_trials(shape, face, width, profile, manual, auto_width, apply)
-    geometry, radii, point, blank, kind, _ = prepared
-    if max_retained is not None:
-        retained = 100 * blank.Volume / details["source_volume_mm3"]
-        if retained > max_retained and not isclose(retained, max_retained, rel_tol=1e-12):
-            raise ValueError(f"Crop retains {retained:.6g}% of the original solid, above the "
-                             f"{max_retained:g}% limit. Check a narrower width with plan")
-    data = dict(schema=1, freecad_version=".".join(App.Version()[:3]),
-                source_sha256=source_hash, **details, variants=[])
-    if profile:
-        data["insert"] = checked_insert(dict(profile, hole_type=kind))
-    with new_run(output, data) as tmp:
+    selected_face = face
+    with refusal_context(selected_face):
         if snapshot:
-            with (tmp / SOURCE_STEP).open("xb") as saved:
-                saved.write(raw)
-            data.update(source_step=SOURCE_STEP, selected_face=selected_face)
-        for i, (delta, new) in enumerate(zip(values, radii), 1):
-            label = f"{i:02d}"
-            coupon, full = resize_trial(shape, blank, geometry, new, point, data.get("insert"), i == apply)
-            data["variants"].append(dict(id=label, diameter_mm=new*2, delta_mm=delta,
-                                         **export(coupon, tmp, label)))
-            if point:
-                data["variants"][-1]["point_depth_mm"] = point.height(new)
-            if i == apply:
-                data["full_part"] = dict(id=label, **export(full, tmp, "full-" + label))
-        if bed is not None:
-            data["plate"] = write_plate(tmp, tmp, data["variants"], bed, gap)
-    return data
+            if source_hash is not None:
+                raise ValueError("A snapshot supplies its own source hash")
+            raw, shape, face = snapshot_selection(shape, face)
+            source_hash = hashlib.sha256(raw).hexdigest()
+        else:
+            shape = valid(shape)
+        prepared, values, details = prepare_trials(shape, face, width, profile, manual, auto_width, apply)
+    geometry, radii, point, blank, kind, choice = prepared
+    attempted = choice["attempted_mm"] if choice else [width]
+    with refusal_context(selected_face, attempted):
+        if max_retained is not None:
+            retained = 100 * blank.Volume / details["source_volume_mm3"]
+            if retained > max_retained and not isclose(retained, max_retained, rel_tol=1e-12):
+                raise Refusal("retained_limit", f"Crop retains {retained:.6g}% of the original solid, "
+                              f"above the {max_retained:g}% limit", "Check a narrower width with plan")
+        data = dict(schema=1, freecad_version=".".join(App.Version()[:3]),
+                    source_sha256=source_hash, **details, variants=[])
+        if profile:
+            data["insert"] = checked_insert(dict(profile, hole_type=kind))
+        with new_run(output, data) as tmp:
+            if snapshot:
+                with (tmp / SOURCE_STEP).open("xb") as saved:
+                    saved.write(raw)
+                data.update(source_step=SOURCE_STEP, selected_face=selected_face)
+            for i, (delta, new) in enumerate(zip(values, radii), 1):
+                label = f"{i:02d}"
+                coupon, full = resize_trial(shape, blank, geometry, new, point, data.get("insert"), i == apply)
+                data["variants"].append(dict(id=label, diameter_mm=new*2, delta_mm=delta,
+                                             **export(coupon, tmp, label)))
+                if point:
+                    data["variants"][-1]["point_depth_mm"] = point.height(new)
+                if i == apply:
+                    data["full_part"] = dict(id=label, **export(full, tmp, "full-" + label))
+            if bed is not None:
+                data["plate"] = write_plate(tmp, tmp, data["variants"], bed, gap)
+        return data
 
 
 def matches(actual, expected, tol=1e-6):
@@ -842,58 +908,60 @@ def apply(source, trials, output, trial, *, expected_manifest_hash=None):
     if not trial_mesh_path.is_file() or digest(trial_mesh_path) != chosen.get("stl_sha256"):
         raise ValueError(f"Missing file or STL hash mismatch for trial {label}")
 
-    shape = import_step_snapshot(raw_source)
-    del raw_source
-    if not matches(record.get("source_volume_mm3"), shape.Volume):
-        raise ValueError("Source volume does not match the trial run")
-    hole = resolve_bore(shape, record)
-    mode, changes = record["input_mode"], record["input_deltas_mm"]
-    values = settings(",".join(map(str, changes)), mode, width)
-    geometry, radii, point, blank, kind, _ = prepare(shape, hole["face"], width, values)
-    new = radii[trial-1]
-    data = dict(schema=1, freecad_version=".".join(App.Version()[:3]),
-                source_sha256=source_hash, source_volume_mm3=shape.Volume,
-                trials_manifest_sha256=manifest_hash, recorded_face=face,
-                width_mm=width, input_mode=mode, input_deltas_mm=changes, **hole)
-    if "auto_width" in record:
-        data["auto_width"] = record["auto_width"]
-    if "insert" in record:
-        plan = record["insert"]
-        if plan["hole_type"] != kind:
-            raise ValueError("Insert hole type does not match the source")
-        check_insert_depth(plan, kind, geometry[2])
-        # Legacy profiles had wall_checked=false. Always test the selected
-        # geometry, regardless of whether generation already checked its wall.
-        data["insert"] = checked_insert(plan)
-    selected = {k: chosen[k] for k in ("id", "step", "stl", "step_sha256", "stl_sha256",
-                                        "delta_mm", "diameter_mm")}
-    if point:
-        expected = point_settings(point, geometry[3])
-        tip = record.get("drill_point")
-        if (not isinstance(tip, dict) or any(not matches(tip.get(k), v) for k, v in expected.items())
-                or any(not matches(item.get("point_depth_mm"), point.height(r))
-                       for item, r in zip(variants, radii))):
-            raise ValueError("Drill point settings do not match the source")
-        data["drill_point"] = expected
-        selected["point_depth_mm"] = point.height(new)
-    elif "drill_point" in record or any("point_depth_mm" in item for item in variants):
-        raise ValueError("Unexpected drill point settings")
+    with refusal_context(face):
+        shape = import_step_snapshot(raw_source)
+        del raw_source
+        if not matches(record.get("source_volume_mm3"), shape.Volume):
+            raise ValueError("Source volume does not match the trial run")
+        hole = resolve_bore(shape, record)
+        mode, changes = record["input_mode"], record["input_deltas_mm"]
+        values = settings(",".join(map(str, changes)), mode, width)
+        geometry, radii, point, blank, kind, _ = prepare(shape, hole["face"], width, values)
+    with refusal_context(face, [width]):
+        new = radii[trial-1]
+        data = dict(schema=1, freecad_version=".".join(App.Version()[:3]),
+                    source_sha256=source_hash, source_volume_mm3=shape.Volume,
+                    trials_manifest_sha256=manifest_hash, recorded_face=face,
+                    width_mm=width, input_mode=mode, input_deltas_mm=changes, **hole)
+        if "auto_width" in record:
+            data["auto_width"] = record["auto_width"]
+        if "insert" in record:
+            plan = record["insert"]
+            if plan["hole_type"] != kind:
+                raise ValueError("Insert hole type does not match the source")
+            check_insert_depth(plan, kind, geometry[2])
+            # Legacy profiles had wall_checked=false. Always test the selected
+            # geometry, regardless of whether generation already checked its wall.
+            data["insert"] = checked_insert(plan)
+        selected = {k: chosen[k] for k in ("id", "step", "stl", "step_sha256", "stl_sha256",
+                                            "delta_mm", "diameter_mm")}
+        if point:
+            expected = point_settings(point, geometry[3])
+            tip = record.get("drill_point")
+            if (not isinstance(tip, dict) or any(not matches(tip.get(k), v) for k, v in expected.items())
+                    or any(not matches(item.get("point_depth_mm"), point.height(r))
+                           for item, r in zip(variants, radii))):
+                raise ValueError("Drill point settings do not match the source")
+            data["drill_point"] = expected
+            selected["point_depth_mm"] = point.height(new)
+        elif "drill_point" in record or any("point_depth_mm" in item for item in variants):
+            raise ValueError("Unexpected drill point settings")
 
-    coupon, full = resize_trial(shape, blank, geometry, new, point, data.get("insert"), True)
-    saved = import_step_snapshot(raw_step)
-    if not matches(chosen.get("volume_mm3"), coupon.Volume) or not same_solid(saved, coupon):
-        raise ValueError(f"Trial {label} STEP geometry does not match the reconstructed coupon")
-    if "insert" in data:
-        check_insert_wall(saved, geometry, new, data["insert"], "saved coupon")
-    selected["volume_mm3"] = coupon.Volume
-    data["selected_trial"] = selected
-    with new_run(output, data) as tmp:
-        with TemporaryDirectory(dir=tmp) as scratch:
-            rebuilt = export(coupon, Path(scratch), label)
-            if rebuilt["stl_sha256"] != chosen["stl_sha256"]:
-                raise ValueError(f"Trial {label} STL differs from the reconstructed coupon")
-        data["full_part"] = dict(id=label, **export(full, tmp, "full-" + label))
-    return data
+        coupon, full = resize_trial(shape, blank, geometry, new, point, data.get("insert"), True)
+        saved = import_step_snapshot(raw_step)
+        if not matches(chosen.get("volume_mm3"), coupon.Volume) or not same_solid(saved, coupon):
+            raise ValueError(f"Trial {label} STEP geometry does not match the reconstructed coupon")
+        if "insert" in data:
+            check_insert_wall(saved, geometry, new, data["insert"], "saved coupon")
+        selected["volume_mm3"] = coupon.Volume
+        data["selected_trial"] = selected
+        with new_run(output, data) as tmp:
+            with TemporaryDirectory(dir=tmp) as scratch:
+                rebuilt = export(coupon, Path(scratch), label)
+                if rebuilt["stl_sha256"] != chosen["stl_sha256"]:
+                    raise ValueError(f"Trial {label} STL differs from the reconstructed coupon")
+            data["full_part"] = dict(id=label, **export(full, tmp, "full-" + label))
+        return data
 
 
 def sample(folder):
@@ -991,7 +1059,9 @@ def main():
             parser.error("include --plate to use --bed or --gap with generate")
         insert_options(args.insert, args.insert_step, args.compensation, args.mode, args.deltas)
         raw_source = read_step_snapshot(args.step)
-        result = generate(import_step_snapshot(raw_source), args.face, args.output, args.width,
+        with refusal_context(args.face):
+            shape = import_step_snapshot(raw_source)
+        result = generate(shape, args.face, args.output, args.width,
                           args.deltas, args.mode, args.apply, hashlib.sha256(raw_source).hexdigest(),
                           insert=args.insert, insert_step=args.insert_step, compensation=args.compensation,
                           auto_width=args.auto_width, max_retained=args.max_retained,
@@ -1004,4 +1074,4 @@ if __name__ == "__main__":
     try:
         main()
     except Exception as exc:
-        sys.exit(f"RibCut error: {exc}")
+        sys.exit(f"RibCut error: {error_text(exc)}")

@@ -2,6 +2,7 @@
 
 import argparse
 import csv
+from functools import cache
 import hashlib
 import math
 import multiprocessing
@@ -34,6 +35,19 @@ def inputs(cache, fetch):
             yield path
 
 
+@cache
+def historical_errors(auto):
+    # Older engines only reported strings. Accept exactly the recorded
+    # failures for each verified input, never an arbitrary ValueError.
+    table = "adaptive.csv" if auto else "fixed.csv"
+    with (HERE / table).open(encoding="utf-8") as source:
+        return {
+            row["file"]: (row["status"], row["reason"])
+            for row in csv.DictReader(source)
+            if row["status"] in ("import", "generate")
+        }
+
+
 def trial(job):
     path, auto = job
     import ribcut as rc
@@ -43,7 +57,17 @@ def trial(job):
     import Mesh
 
     try:
-        part = rc.load_step(path)
+        try:
+            part = rc.load_step(path)
+        except RuntimeError as exc:
+            # 008.step is a known reader failure in both historical runs.
+            if (
+                path.name == "008.step"
+                and type(exc) is RuntimeError
+                and historical_errors(auto).get(path.name) == ("import", str(exc))
+            ):
+                return dict(row, reason=str(exc))
+            raise
         holes = list(rc.candidates(part))
         row["candidates"] = len(holes)
         if not holes:
@@ -79,8 +103,13 @@ def trial(job):
             row.update(
                 status="ok", reason=data.get("auto_width", {}).get("reason", "fixed")
             )
-    except (ValueError, RuntimeError) as exc:
-        if isinstance(exc, RuntimeError) and "Error in reading STEP" not in str(exc):
+    except ValueError as exc:
+        if row["status"] == "reopen":
+            raise
+        if hasattr(rc, "Refusal"):
+            if not isinstance(exc, rc.Refusal):
+                raise
+        elif historical_errors(auto).get(path.name) != (row["status"], str(exc)):
             raise
         row.update(reason=str(exc))
     return row
