@@ -29,6 +29,32 @@ A success requires all three STEP solids to reopen with matching volume, a cylin
 
 **47 of the 143 successful crops retained effectively the entire part** at four decimal places. Use `plan` first. If keeping at most half the original volume is a requirement, add `--max-retained 50` to `generate`. This would exclude 70 of the 143 successful cases in this sample. The benchmark did not set a cap. Solid volume alone cannot predict print time, supports or filament usage.
 
+### Can the next hole rescue a failed mounting?
+
+On the [8f35d38 engine](https://github.com/snopshot26/ribcut/tree/8f35d38),
+the first candidate produced a reopened coupon at or below half volume on
+**73 of 228 inputs**, including **0 of 18 mountings**. The first bore can
+be a shaft passage. A different bore may test an entirely different fit.
+
+We inspected [all 31 candidates](mountings.csv) on six rejected mountings.
+Of the **25 extra faces**, 16 ended in chamfers, five lacked stock and
+three failed a volume check. Only **219, face 14** produced three reopened
+trials, keeping 28.89% of the source. Its mirror, face 15, failed.
+These are observations about individual faces. Selecting a different
+hole requires a new decision by the designer. The first-face counts
+above are unchanged.
+
+With the cache described below, run these scripts from the repository
+root. The first command checks file hashes and joins the historical
+tables. The other two need FreeCAD. Use the engine revision above to
+reproduce the original failures.
+
+```sh
+python3 benchmarks/funnel.py ../cad-cache
+python3 benchmarks/mountings.py ../cad-cache ../faces.csv
+python3 benchmarks/mountings_cases.py
+```
+
 ### What a preview can miss
 
 [Preview and export](preview.py) each imported the source again for the 176 files with a candidate. Both used the same preselected face and automatic width. The order switched every file. The preview rejected 26 files and accepted 150. Of those, **seven failed during resizing** when the solid volume changed unexpectedly. For the other 143 the width decisions and trial diameters agreed. Check the final export before sending work to a slicer.
