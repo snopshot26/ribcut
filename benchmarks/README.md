@@ -6,6 +6,8 @@ RibCut cuts a square around a selected bore. A fixed 24 mm window can split a re
 
 [Input files and SHA-256](parts.csv) · [Fixed width](fixed.csv) · [Adaptive width](adaptive.csv) · [Preview vs export](preview.csv) · [Paired timings](times.csv)
 
+For three-trial exports, [see eight matched pairs and a 228-file replay](reuse.md). The largest gain came on part 224. One refusal became slower.
+
 ## Which parts produced three usable CAD files?
 
 | Outcome | [v0.7.0](https://github.com/snopshot26/ribcut/tree/v0.7.0) fixed 24 mm | [Original auto width at 24 mm](https://github.com/snopshot26/ribcut/tree/8f35d38) |

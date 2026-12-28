@@ -1,0 +1,24 @@
+--- a/ribcut.py
++++ b/ribcut.py
+@@ -406 +406 @@
+-def resize(shape, start, axis, length, radius, new, point=None):
++def resize(shape, start, axis, length, radius, new, point=None, *, reuse=False):
+@@ -412 +412 @@
+-    result = valid(cut.copy().removeSplitter())
++    result = valid(cut.copy(True, reuse).removeSplitter())
+@@ -1046,0 +1047,5 @@
++            nominal = None
++            if not boxes and not profile and apply is None and len(radii) == 3 and geometry[3] in radii:
++                # Only share triangles created on this isolated copy, within this run.
++                blank = blank.copy()
++                nominal = export(blank, tmp, f"{radii.index(geometry[3]) + 1:02d}")
+@@ -1049 +1054,8 @@
+-                if boxes:
++                if nominal is not None:
++                    if new == geometry[3]:
++                        data["variants"].append(dict(id=label, diameter_mm=new*2, delta_mm=delta, **nominal))
++                        if point:
++                            data["variants"][-1]["point_depth_mm"] = point.height(new)
++                        continue
++                    coupon = resize(blank, *geometry, new, point, reuse=True)
++                elif boxes:

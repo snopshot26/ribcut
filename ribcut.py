@@ -404,13 +404,13 @@ def resize_cut(shape, start, axis, length, radius, new, point):
     return shape2.cut(cutter), expected
 
 
-def resize(shape, start, axis, length, radius, new, point=None):
+def resize(shape, start, axis, length, radius, new, point=None, *, reuse=False):
     if new == radius:
         return shape.copy()
     cut, expected = resize_cut(shape, start, axis, length, radius, new, point)
     # The cut can share faces with the blank and the original part.
     # removeSplitter may modify those faces in place, even on a valid result.
-    result = valid(cut.copy().removeSplitter())
+    result = valid(cut.copy(True, reuse).removeSplitter())
     if not isclose(result.Volume - shape.Volume, expected, rel_tol=1e-6, abs_tol=1e-6):
         raise Refusal("volume_mismatch", "Unexpected volume change after resizing",
                       "Check nearby features and verify the volume with a wider crop")
@@ -1045,9 +1045,21 @@ def generate(shape, face, output, width=24., deltas=None, mode=None,
                 with (tmp / SOURCE_STEP).open("xb") as saved:
                     saved.write(raw)
                 data.update(source_step=SOURCE_STEP, selected_face=selected_face)
+            nominal = None
+            if not boxes and not profile and apply is None and len(radii) == 3 and geometry[3] in radii:
+                # Only share triangles created on this isolated copy, within this run.
+                blank = blank.copy()
+                nominal = export(blank, tmp, f"{radii.index(geometry[3]) + 1:02d}")
             for i, (delta, new) in enumerate(zip(values, radii), 1):
                 label = f"{i:02d}"
-                if boxes:
+                if nominal is not None:
+                    if new == geometry[3]:
+                        data["variants"].append(dict(id=label, diameter_mm=new*2, delta_mm=delta, **nominal))
+                        if point:
+                            data["variants"][-1]["point_depth_mm"] = point.height(new)
+                        continue
+                    coupon = resize(blank, *geometry, new, point, reuse=True)
+                elif boxes:
                     coupon, full = protected_trial(shape, blank, geometry, new, point, data.get("insert"),
                                                    i == apply, outer, kind, boxes)
                 else:
